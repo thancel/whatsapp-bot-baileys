@@ -2281,6 +2281,12 @@ try {
   assert.ok(econMsgs.at(-1).text.includes('OWNER TRANSFER BERHASIL'))
   assert.ok(econMsgs.at(-1).text.includes('Owner Unlimited'))
 
+  // !top (terpadu: urut cash asli + tampilkan poin jika ada) vs !top bal vs !top point
+  await econHandler(econSock, { type: 'notify', messages: [makeMsg(u1, '!top')] })
+  assert.ok(econMsgs.at(-1).text.includes('🏆 *LEADERBOARD*'))
+  assert.ok(econMsgs.at(-1).text.includes('🥇 @628555111 — *Rp1.010.000*'))
+  assert.ok(econMsgs.at(-1).text.includes('• *7* poin'))
+
   // !top bal / balance / cash vs !top point / lb point / rank point
   await econHandler(econSock, { type: 'notify', messages: [makeMsg(u1, '!top bal')] })
   assert.ok(econMsgs.at(-1).text.includes('LEADERBOARD BALANCE'))
@@ -2582,6 +2588,75 @@ try {
   assert.equal(econDb.get('628555666').bank_balance, 0)
   assert.equal(econDb.get('628555666').balance, 104_567)
   assert.ok(econMsgs.at(-1).text.includes('+Rp1.545'))
+
+  // 24. LID resolution: owner pakai @lid (participantAlt / lidMapping) & target @lid -> phone number + !tf nomor langsung
+  const ownerLid = '999000111@lid'
+  const targetLid = '999000222@lid'
+  const lidSock = {
+    ...econSock,
+    signalRepository: {
+      lidMapping: {
+        getPNForLID: async (lid) => (lid === targetLid ? '628555777@s.whatsapp.net' : null),
+      },
+    },
+    groupMetadata: async () => ({
+      id: '1203630001@g.us',
+      participants: [
+        { id: ownerLid, phoneNumber: '628111000@s.whatsapp.net', lid: ownerLid, admin: 'admin' },
+        { id: targetLid, phoneNumber: '628555777@s.whatsapp.net', lid: targetLid, admin: null },
+      ],
+    }),
+  }
+  const lidHandler = createHandler({
+    commands: new Map([
+      ['transfer', transferCmd],
+      ['tf', transferCmd],
+    ]),
+    config: {
+      prefix: '!',
+      prefixes: ['!'],
+      ownerNumbers: ['628111000', '628111001'],
+      readMessages: false,
+      supabaseUrl: 'https://test.supabase.co',
+      supabaseKey: 'test-key',
+    },
+    logger,
+  })
+  econDb.set('628555777', { player_id: '628555777', jid: '628555777@s.whatsapp.net', balance: 10_000 })
+  await lidHandler(lidSock, {
+    type: 'notify',
+    messages: [
+      {
+        key: {
+          remoteJid: '1203630001@g.us',
+          participant: ownerLid,
+          participantAlt: '628111000@s.whatsapp.net',
+          fromMe: false,
+          id: 'lid-tf-1',
+        },
+        message: {
+          extendedTextMessage: {
+            text: '!tf @999000222 50k',
+            contextInfo: { mentionedJid: [targetLid] },
+          },
+        },
+      },
+    ],
+  })
+  assert.ok(econMsgs.at(-1).text.includes('OWNER TRANSFER BERHASIL'))
+  assert.equal(econDb.get('628555777').balance, 60_000)
+
+  await lidHandler(lidSock, {
+    type: 'notify',
+    messages: [
+      {
+        key: { remoteJid: ownerLid, remoteJidAlt: '628111001@s.whatsapp.net', fromMe: false, id: 'lid-tf-2' },
+        message: { conversation: '!tf 0855577700 25k' },
+      },
+    ],
+  })
+  assert.ok(econMsgs.at(-1).text.includes('OWNER TRANSFER BERHASIL'))
+  assert.equal(econDb.get('62855577700').balance, 25_000)
 } finally {
   globalThis.fetch = prevFetchEcon
 }

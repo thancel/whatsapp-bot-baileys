@@ -1,5 +1,6 @@
 import { jidNormalizedUser } from '@whiskeysockets/baileys'
 import {
+  findParticipant,
   getContextInfo,
   getGroupMetadata,
   getText,
@@ -82,9 +83,18 @@ export function createHandler({ commands, config, logger }) {
     const isGroup = isGroupJid(chat)
     const botJid = jidNormalizedUser(sock.user?.id || '')
     const botLid = jidNormalizedUser(sock.user?.lid || '')
-    const sender = msg.key.fromMe ? botJid : msg.key.participant || chat
-    const senderNumber = jidToNumber(sender)
-    const isOwner = Boolean(msg.key.fromMe) || config.ownerNumbers.includes(senderNumber)
+    const resolveLid = async (jid, meta = null) => {
+      if (!jid || !String(jid).endsWith('@lid')) return jid
+      const pnFromMeta = findParticipant(meta, jid)?.phoneNumber
+      if (pnFromMeta) return jidNormalizedUser(pnFromMeta)
+      const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(jid).catch(() => null)
+      return pn ? jidNormalizedUser(pn) : jid
+    }
+    let sender = msg.key.fromMe
+      ? botJid
+      : msg.key.participantAlt || msg.key.remoteJidAlt || msg.key.participant || chat
+    let senderNumber = jidToNumber(sender)
+    let isOwner = Boolean(msg.key.fromMe) || config.ownerNumbers.includes(senderNumber)
     let prefix = prefixes.find((p) => text.startsWith(p))
     let command = null
     let args = []
@@ -137,6 +147,19 @@ export function createHandler({ commands, config, logger }) {
         groupMetadata = await getGroupMetadata(sock, chat)
       } catch (error) {
         logger.warn({ err: error, chat }, 'Gagal mengambil metadata grup')
+      }
+    }
+
+    if (!msg.key.fromMe && String(sender).endsWith('@lid')) {
+      sender = await resolveLid(sender, groupMetadata)
+      senderNumber = jidToNumber(sender)
+      isOwner = config.ownerNumbers.includes(senderNumber)
+    }
+
+    const pnMap = new Map()
+    for (const target of [...(contextInfo?.mentionedJid || []), quoted?.key?.participant]) {
+      if (target && String(target).endsWith('@lid') && !pnMap.has(target)) {
+        pnMap.set(target, await resolveLid(target, groupMetadata))
       }
     }
 
@@ -193,6 +216,7 @@ export function createHandler({ commands, config, logger }) {
       chat,
       sender,
       senderNumber,
+      pnMap,
       botJid,
       botLid,
       isGroup,

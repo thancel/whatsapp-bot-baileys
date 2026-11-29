@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { supabaseFetch } from './leaderboard.js'
-import { jidToNumber } from './utils.js'
+import { findParticipant, jidToNumber } from './utils.js'
 
 export const DAILY_MIN = 50_000
 export const DAILY_MAX = 100_000
@@ -168,7 +168,13 @@ export function randomWorkAmount() {
 }
 
 export function getPlayerId(ctx, targetJid = null) {
-  if (targetJid) return jidToNumber(targetJid) || String(targetJid)
+  if (targetJid) {
+    const mapped =
+      ctx?.pnMap?.get(targetJid) ||
+      findParticipant(ctx?.groupMetadata, targetJid)?.phoneNumber ||
+      targetJid
+    return jidToNumber(mapped) || String(mapped)
+  }
   return String(ctx?.senderNumber || jidToNumber(ctx?.sender) || ctx?.sender || '')
 }
 
@@ -446,7 +452,8 @@ export async function rewardMinigame(ctx, points = 1) {
   try {
     const res = await adjustBalance(ctx, reward)
     return res.ok ? reward : 0
-  } catch {
+  } catch (error) {
+    ctx?.logger?.warn?.({ err: error }, 'Gagal memberi hadiah minigame ke balance')
     return 0
   }
 }

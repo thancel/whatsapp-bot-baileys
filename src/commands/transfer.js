@@ -2,12 +2,20 @@ import {
   economyErrorMessage,
   formatRupiah,
   getBalance,
+  getPlayerId,
   isBetToken,
   parseBet,
   transferBalance,
 } from '../lib/economy.js'
-import { isBotJid, resolveTargets, validTargets } from '../lib/group.js'
+import { isBotJid, resolveTargets } from '../lib/group.js'
 import { jidToNumber } from '../lib/utils.js'
+
+function parsePhoneTarget(token = '') {
+  const digits = String(token).replace(/^@/, '').replace(/[^\d]/g, '')
+  if (/^08\d{7,13}$/.test(digits)) return `62${digits.slice(1)}@s.whatsapp.net`
+  if (/^62\d{7,14}$/.test(digits)) return `${digits}@s.whatsapp.net`
+  return null
+}
 
 export default {
   name: 'transfer',
@@ -16,12 +24,21 @@ export default {
   description: 'Transfer saldo Rupiah ke user lain (!tf @user 10k)',
   cooldown: 3,
   async run(ctx) {
-    const targetJid = resolveTargets(ctx)[0] || null
-    const amountToken = (ctx.args || []).find((a) => !a.startsWith('@')) || ''
+    const args = ctx.args || []
+    let targetJid = resolveTargets(ctx)[0] || null
+    let phoneArg = null
+    if (!targetJid) {
+      phoneArg = args.find((a) => parsePhoneTarget(a)) || null
+      if (phoneArg) targetJid = parsePhoneTarget(phoneArg)
+    }
+    const amountToken =
+      args.find((a) => a !== phoneArg && !a.startsWith('@') && isBetToken(a)) ||
+      args.find((a) => a !== phoneArg && !a.startsWith('@')) ||
+      ''
 
     if (!targetJid || !amountToken) {
       await ctx.reply(
-        `💸 Format: *${ctx.prefix}transfer @user <nominal>* (atau reply pesan user)\nContoh: *${ctx.prefix}tf @user 10k*, *${ctx.prefix}tf @user all*`,
+        `💸 Format: *${ctx.prefix}transfer @user <nominal>* (atau reply / ketik nomor)\nContoh: *${ctx.prefix}tf @user 10k*, *${ctx.prefix}tf 628xxx 10k*`,
       )
       return 'skip-cooldown'
     }
@@ -31,7 +48,7 @@ export default {
       return 'skip-cooldown'
     }
 
-    if (!ctx.isOwner && !validTargets(ctx).length) {
+    if (!ctx.isOwner && getPlayerId(ctx, targetJid) === getPlayerId(ctx)) {
       await ctx.reply('❌ Tidak bisa transfer ke diri sendiri.')
       return 'skip-cooldown'
     }
