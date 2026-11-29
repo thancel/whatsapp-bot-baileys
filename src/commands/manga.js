@@ -1,0 +1,387 @@
+import { config as appConfig } from '../config.js'
+import { formatRupiah, rewardMinigame } from '../lib/economy.js'
+import { addScore } from '../lib/leaderboard.js'
+import { maskHint } from '../lib/utils.js'
+
+const ROUND_TTL_MS = 60_000
+const SKIP_COOLDOWN_MS = 5_000
+const ANILIST_URL = 'https://graphql.anilist.co'
+const MAX_PAGES = 25
+const PER_PAGE = 20
+// Query for manga characters from Anilist
+const MCHAR_QUERY = `{Page(page:__PAGE__,perPage:${PER_PAGE}){characters(sort:FAVOURITES_DESC){id name{full alternative}image{large}media(perPage:1,sort:POPULARITY_DESC,format:MANGA){nodes{title{romaji english}synonyms seasonYear}}}}}`
+const STOP_WORDS = new Set(['the', 'von', 'san', 'kun', 'chan', 'sama', 'shi'])
+const MODE_MAP = {
+  karakter: 'karakter',
+  chara: 'karakter',
+  character: 'karakter',
+}
+
+// Genre list
+const GENRE_LIST = [
+  'Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Romance', 'Slice of Life',
+  'Horror', 'Sci-Fi', 'Mecha', 'Mystery', 'School', 'Supernatural', 'Harem',
+  'Isekai', 'Sports', 'Music', 'Psychological', 'Thriller', 'Seinen', 'Josei',
+  'Shounen', 'Shoujo', 'Mahou Shoujo', 'Gore', 'Ecchi', 'Hentai', 'Parody',
+  'Slice', 'Iyashikei', 'Military', 'Police', 'Magic', 'Vampire', 'Zombie',
+  'Dementia', 'Josei', 'Seinen', 'Shounen', 'Shoujo',
+]
+
+activeSessions = new Map()
+
+const normalize = (s) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+export function buildMangaCharacterEntry(raw) {
+  const fullName = String(raw?.name?.full || '').trim()
+  const alts = (raw?.name?.alternative || []).map((a) => String(a || '').trim()).filter(Boolean)
+  const media = raw?.media?.nodes?.[0]?.title
+  const mangaTitle = String(media?.romaji || media?.english || 'Manga').trim()
+  const imageUrl = raw?.image?.large || ''
+  const genres = (media?.genres || []).slice(0, 3).join(', ')
+  const year = media?.seasonYear || null
+
+  const answers = new Set()
+  for (const name of [fullName, ...alts]) {
+    const norm = normalize(name)
+    if (!norm) continue
+    answers.add(norm)
+    for (const part of norm.split(' ')) {
+      if (part.length >= 3 && !STOP_WORDS.has(part)) answers.add(part)
+    }
+  }
+
+  return {
+    id: raw?.id || fullName,
+    fullName,
+    mangaTitle,
+    imageUrl,
+    genres,
+    year,
+    answers: [...answers],
+  }
+}
+
+function formatAnswer(item) {
+  if (!item) return ''
+  return `*${item.fullName}* (${item.mangaTitle})`
+}
+
+function formatHint(item, roundNumber) {
+  const meta = [item.genres, item.year].filter(Boolean).join(' • ')
+  return [
+    `💡 *Hint #${roundNumber}*`,
+    `📖 Manga: *${item.mangaTitle}*`,
+    `🔤 Nama: \`${maskHint(item.fullName)}\``,
+    ...(meta ? [`🏷️ ${meta}`] : []),
+  ].join('\n')
+}
+
+async function fetchAniListPage(query, pickField, mapper) {
+  const page = Math.floor(Math.random * MAX_PAGES) + 1
+  const res = await fetch(ANILIST_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ query: query.replace('__PAGE__', String(page)) }),
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!res.ok) throw new Error(`AniList HTTP ${res.status}`)
+  const data = await res.json()
+  const items = (data?.data?.Page?.[pickField] || [])
+    .map(mapper)
+    .filter((item) => item.fullName && item.imageUrl && item.answers.length)
+  if (!items.length) throw new Error('Data manga kosong')
+  return items
+}
+
+const fetchMangaCharacterPage = () => fetchAniListPage(MCHAR_QUERY, 'characters', buildMangaCharacterEntry)
+
+function clearSession(chat) {
+  const session = activeSessions.get(chat)
+  if (!session) return
+  clearTimeout(session.timer)
+  activeSessions.delete(chat)
+}
+
+function scheduleStop(chat, session, sock, logger, timeoutMs = ROUND_TTL_MS) {
+  clearTimeout(session.timer)
+  session.timer = setTimeout(() => {
+    if (activeSessions.get(chat) !== session) return
+    const { current, mode } = session
+    activeSessions.delete(chat)
+    const answer = current ? `\nJawaban: ${formatAnswer(current)}` : ''
+    sock
+      .sendMessage(chat, { text: `⏱️ Waktu habis!${answer}\n🛑 Sesi tebak manga dihentikan.` })
+      .catch((err) => logger?.warn?.({ err, chat }, 'Gagal mengirim timeout manga'))
+  }, timeoutMs)
+  session.timer.unref?.()
+}
+
+async function nextUnseenItem(session) {
+  for (let tries = 0; tries < 3; tries += 1) {
+    if (!session.queue.length) {
+      const batch = await session.loadPage()
+      for (let i = batch.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random * (i + 1))
+        ;[batch[i], batch[j]] = [batch[j], batch[i]]
+      }
+      session.queue.push(...batch)
+    }
+    while (session.queue.length) {
+      const item = session.queue.shift()
+      if (!session.seen.has(item.id)) {
+        session.seen.add(item.id)
+        return item
+      }
+    }
+  }
+  return null
+}
+
+async function sendNextItem(ctx, session) {
+  session.advancing = true
+  clearTimeout(session.timer)
+
+  try {
+    const picked = await nextUnseenItem(session)
+    if (!picked) {
+      clearSession(ctx.chat)
+      await ctx.sock.sendMessage(ctx.chat, { text: '🏁 Soal manga di sesi ini sudah habis! Sesi selesai.' })
+      return
+    }
+    if (activeSessions.get(ctx.chat) !== session) return
+
+    const image = await session.loadImage(picked.imageUrl)
+    if (activeSessions.get(ctx.chat) !== session) return
+
+    session.roundNumber += 1
+    session.current = { ...picked, messageId: null, expiresAt: Date.now() + session.timeoutMs }
+
+    const caption = [
+      `📖 *TEBAK KARAKTER MANGA #${session.roundNumber}*`,
+      '',
+      `Siapa nama karakter ini?`,
+      `Jawab nama • *hint* • *skip* • *stop* (60d)`,
+    ].join('\n')
+
+    const sent = await ctx.sock.sendMessage(ctx.chat, { image, caption })
+    if (activeSessions.get(ctx.chat) !== session) return
+
+    session.current.messageId = sent?.key?.id || null
+    session.current.expiresAt = Date.now() + session.timeoutMs
+    scheduleStop(ctx.chat, session, ctx.sock, ctx.logger, session.timeoutMs)
+  } catch (error) {
+    clearSession(ctx.chat)
+    throw error
+  } finally {
+    session.advancing = false
+  }
+}
+
+// Parse args: !manga genre romance 2011 2020 atau !manga 2011 2020
+function parseMangaArgs(args) {
+  const result = { filterGenre: null, filterYearMin: null, filterYearMax: null }
+  
+  // Cek format: !manga genre romance 2011 2020
+  // atau !manga 2011 2020 (tanpa genre)
+  
+  // Cari kata 'genre'
+  const genreIndex = args.findIndex((a) => a.toLowerCase() === 'genre')
+  if (genreIndex >= 0 && genreIndex + 1 < args.length) {
+    result.filterGenre = args[genreIndex + 1]
+    const yearArgs = args.slice(genreIndex + 2)
+    if (yearArgs.length >= 2) {
+      const y1 = parseInt(yearArgs[0], 10)
+      const y2 = parseInt(yearArgs[1], 10)
+      if (!isNaN(y1) && !isNaN(y2)) {
+        result.filterYearMin = Math.min(y1, y2)
+        result.filterYearMax = Math.max(y1, y2)
+      }
+    }
+  }
+  
+  // Format tanpa 'genre': !manga 2011 2020
+  if (result.filterGenre === null) {
+    if (args.length >= 2 && !isNaN(parseInt(args[0], 10))) {
+      const y1 = parseInt(args[0], 10)
+      const y2 = parseInt(args[args.length - 1], 10)
+      if (!isNaN(y1) && !isNaN(y2)) {
+        result.filterYearMin = Math.min(y1, y2)
+        result.filterYearMax = Math.max(y1, y2)
+        result.filterGenre = null
+      }
+    }
+    // Atau arg[0] adalah genre dari daftar
+    else if (args.length >= 1 && GENRE_LIST.some(g => g.toLowerCase() === args[0].toLowerCase())) {
+      result.filterGenre = args[0]
+    }
+  }
+  
+  return result
+}
+
+export async function startMangaSession(ctx, options = {}) {
+  if (activeSessions.has(ctx.chat)) throw new Error('SESSION_ACTIVE')
+  const mode = 'karakter'
+  const session = {
+    mode,
+    roundNumber: 0,
+    queue: [],
+    seen: new Set(),
+    current: null,
+    timer: null,
+    advancing: false,
+    skipCooldownUntil: 0,
+    loadPage: options.loadPage || fetchMangaCharacterPage,
+    loadImage: options.loadImage || fetchImageBuffer,
+    aiJudge: options.aiJudge || ((guess, item) => false),
+    timeoutMs: options.timeoutMs || ROUND_TTL_MS,
+    filterGenre: options.filterGenre || null,
+    filterYearMin: options.filterYearMin || null,
+    filterYearMax: options.filterYearMax || null,
+  }
+  activeSessions.set(ctx.chat, session)
+  await sendNextItem(ctx, session)
+  return session
+}
+
+function filterItems(items, genreFilter, yearMin, yearMax) {
+  return items.filter((item) => {
+    if (genreFilter) {
+      const itemGenres = (item.genres || []).map((g) => g.toLowerCase())
+      const filterLower = genreFilter.toLowerCase()
+      if (!itemGenres.some((g) => g.includes(filterLower))) return false
+    }
+    if (yearMin !== null && item.year !== null && item.year < yearMin) return false
+    if (yearMax !== null && item.year !== null && item.year > yearMax) return false
+    return true
+  })
+}
+
+export default {
+  name: 'manga',
+  aliases: ['tebkomanga', 'mangakarakter'],
+  category: 'Game',
+  description: 'Tebak karakter manga (!manga). Format: !manga, !manga genre <nama>, atau !manga <tahun1> <tahun2>',
+  cooldown: 5,
+  isActive: (chat) => activeSessions.has(chat),
+  hasPending(stanzaId, chat, text = '') {
+    const token = String(text).trim()
+    const session = activeSessions.get(chat)
+    if (!session?.current || session.advancing) return false
+    if (/^(hint|skip|stop|berhenti|end)$/i.test(token)) return true
+    return (!stanzaId || session.current.messageId === stanzaId) && token.length > 0 && token.length <= 100 && !token.includes('\n')
+  },
+  async run(ctx) {
+    const input = ctx.argsText.trim()
+    const lower = input.toLowerCase()
+    const session = activeSessions.get(ctx.chat)
+
+    // Parse args untuk filter genre & tahun
+    const parsed = parseMangaArgs(ctx.args || [])
+    
+    if (session) {
+      if (lower === 'skip' && Date.now() < session.skipCooldownUntil) {
+        await ctx.react('❌').catch(() => {})
+        return 'skip-cooldown'
+      }
+
+      if (session.advancing || !session.current) {
+        await ctx.reply('⏳ Menyiapkan soal manga berikutnya...')
+        return 'skip-cooldown'
+      }
+
+      if (!input) {
+        const left = Math.max(1, Math.ceil((session.current.expiresAt - Date.now()) / 1000))
+        await ctx.reply(
+          `⏳ Sesi tebak karakter manga masih aktif (#${session.roundNumber}, ${left} detik tersisa).\nKetik *${ctx.prefix}manga hint*, *${ctx.prefix}manga skip*, atau *${ctx.prefix}manga stop*.`,
+        )
+        return 'skip-cooldown'
+      }
+
+      if (lower === 'hint') {
+        await ctx.reply(formatHint(session.current, session.roundNumber))
+        return 'skip-cooldown'
+      }
+
+      if (['stop', 'berhenti', 'end'].includes(lower)) {
+        const { current, mode } = session
+        clearSession(ctx.chat)
+        await ctx.reply(`🛑 Sesi tebak manga dihentikan.\nJawaban: ${formatAnswer(current)}`)
+        return 'skip-cooldown'
+      }
+
+      if (lower === 'skip') {
+        session.advancing = true
+        clearTimeout(session.timer)
+        session.skipCooldownUntil = Date.now() + SKIP_COOLDOWN_MS
+        const { current, mode } = session
+        await ctx.reply(`🏳️ Soal #${session.roundNumber} dilewati! Jawaban: ${formatAnswer(current)}`)
+        try {
+          await sendNextItem(ctx, session)
+        } catch (error) {
+          ctx.logger.error({ err: error }, 'Gagal lanjut tebak manga')
+          await ctx.reply('❌ Gagal mengambil soal manga berikutnya. Sesi dihentikan.')
+        }
+        return 'skip-cooldown'
+      }
+
+      const target = session.current
+      let matched = input.toLowerCase() === normalize(target.fullName) || input.toLowerCase() === normalize(target.mangaTitle)
+      if (!matched && normalize(input).length >= 3) {
+        const q = normalize(input)
+        matched = target.answers.includes(q)
+        if (!matched) {
+          const compact = q.replace(/\s+/g, '')
+          if (compact.length >= 3) {
+            matched = target.answers.some((a) => a.replace(/\s+/g, '') === compact)
+          }
+        }
+      }
+
+      if (matched) {
+        session.advancing = true
+        clearTimeout(session.timer)
+        const { current, mode } = session
+        const [total, reward] = await Promise.all([addScore(ctx, 'manga'), rewardMinigame(ctx, 1)])
+        const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
+        await ctx.react('🎉').catch(() => {})
+        await ctx.reply(
+          `✅ Benar! ${formatAnswer(current)} (+1 poin${rewardTag} • Total: ${total})\n➡️ Lanjut soal berikutnya...`,
+        )
+        try {
+          await sendNextItem(ctx, session)
+        } catch (error) {
+          ctx.logger.error({ err: error }, 'Gagal lanjut tebak manga')
+          await ctx.reply('❌ Gagal mengambil soal manga berikutnya. Sesi dihentikan.')
+        }
+        return 'skip-cooldown'
+      }
+
+      await ctx.react('❌').catch(() => {})
+      return 'skip-cooldown'
+    }
+
+    // Start session dengan filter yang diparse dari args
+    try {
+      await startMangaSession(ctx, {
+        filterGenre: parsed.filterGenre,
+        filterYearMin: parsed.filterYearMin,
+        filterYearMax: parsed.filterYearMax,
+      })
+    } catch (error) {
+      if (error.message === 'SESSION_ACTIVE') {
+        await ctx.reply('⏳ Sesi tebak manga masih aktif di chat ini.')
+        return 'skip-cooldown'
+      }
+      ctx.logger.error({ err: error }, 'Gagal memulai tebak manga')
+      await ctx.reply('❌ Gagal memuat data manga. Coba lagi nanti.')
+    }
+  },
+}

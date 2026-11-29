@@ -8,25 +8,26 @@ const SKIP_COOLDOWN_MS = 5_000
 const ANILIST_URL = 'https://graphql.anilist.co'
 const MAX_PAGES = 25
 const PER_PAGE = 20
-const CHAR_QUERY = `{Page(page:__PAGE__,perPage:${PER_PAGE}){characters(sort:FAVOURITES_DESC){id name{full alternative}image{large}media(perPage:1,sort:POPULARITY_DESC){nodes{title{romaji english}}}}}}`
-const TITLE_QUERY = `{Page(page:__PAGE__,perPage:${PER_PAGE}){media(type:ANIME,sort:POPULARITY_DESC,isAdult:false){id title{romaji english}synonyms genres seasonYear coverImage{extraLarge large}}}}`
+const CHAR_QUERY = `{Page(page:__PAGE__,perPage:${PER_PAGE}){characters(sort:FAVOURITES_DESC){id name{full alternative}image{large}media(perPage:1,sort:POPULARITY_DESC){nodes{title{romaji english}synonyms seasonYear}}}}}`
 const STOP_WORDS = new Set(['the', 'von', 'san', 'kun', 'chan', 'sama', 'shi'])
-const TITLE_STOP_WORDS = new Set([
-  'the', 'a', 'an', 'of', 'on', 'in', 'at', 'to', 'for', 'and', 'or', 'is', 'are', 'was',
-  'with', 'from', 'into', 'by', 'as', 'that', 'this', 'what', 'when', 'no', 'wa', 'ga',
-  'ni', 'wo', 'de', 'kara', 'made', 'dake', 'datta', 'ken', 'season', 'part', 'cour',
-  'film', 'movie', 'ova', 'special', 'edition', 'chapter', 'episode', 'story', 'time',
-  'beyond', 'end', 'new', 'final', '2nd', '3rd', '4th', 'ii', 'iii', 'iv',
-])
+// Mode: karakter (default), judul sudah diremove
 const MODE_MAP = {
-  judul: 'judul',
-  title: 'judul',
   karakter: 'karakter',
   chara: 'karakter',
   character: 'karakter',
 }
 
-const activeSessions = new Map() // ponytail: in-memory per-chat anime session; move to JSON/SQLite only if persistent leaderboard needed
+// Genre list
+const GENRE_LIST = [
+  'Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Romance', 'Slice of Life',
+  'Horror', 'Sci-Fi', 'Mecha', 'Mystery', 'School', 'Supernatural', 'Harem',
+  'Isekai', 'Sports', 'Music', 'Psychological', 'Thriller', 'Seinen', 'Josei',
+  'Shounen', 'Shoujo', 'Mahou Shoujo', 'Gore', 'Ecchi', 'Hentai', 'Parody',
+  'Slice', 'Iyashikei', 'Military', 'Police', 'Magic', 'Vampire', 'Zombie',
+  'Dementia', 'Josei', 'Seinen', 'Shounen', 'Shoujo',
+]
+
+activeSessions = new Map()
 
 const normalize = (s) =>
   String(s || '')
@@ -43,6 +44,8 @@ export function buildCharacterEntry(raw) {
   const media = raw?.media?.nodes?.[0]?.title
   const animeTitle = String(media?.romaji || media?.english || 'Anime').trim()
   const imageUrl = raw?.image?.large || ''
+  const genres = (media?.genres || []).slice(0, 3).join(', ')
+  const year = media?.seasonYear || null
 
   const answers = new Set()
   for (const name of [fullName, ...alts]) {
@@ -59,6 +62,8 @@ export function buildCharacterEntry(raw) {
     fullName,
     animeTitle,
     imageUrl,
+    genres,
+    year,
     answers: [...answers],
   }
 }
@@ -102,87 +107,30 @@ export function isAnimeMatch(guess, item) {
   if (item.answers.includes(q)) return true
   const compact = q.replace(/\s+/g, '')
   if (compact.length >= 3 && item.answers.some((a) => a.replace(/\s+/g, '') === compact)) return true
-
-  if (item.mainTitle && !item.fullName) {
-    const qWords = q.split(' ').filter(Boolean)
-    const meaningful = qWords.filter((w) => w.length >= 4 && !TITLE_STOP_WORDS.has(w))
-    if (meaningful.length >= 1 || (qWords.length >= 2 && compact.length >= 6)) {
-      return item.answers.some((ans) => {
-        const aWords = new Set(ans.split(' '))
-        return qWords.every((w) => aWords.has(w))
-      })
-    }
-  }
-
   return false
 }
 
-export async function verifyAnimeWithAI(guess, item, mode, ctx = {}) {
-  const baseUrl = (ctx.config?.aiApiUrl ?? appConfig.aiApiUrl).trim().replace(/\/+$/, '')
-  const apiKey = (ctx.config?.aiApiKey ?? appConfig.aiApiKey).trim()
-  const model = (ctx.config?.aiModel || appConfig.aiModel || 'bot-tools').trim()
-  if (!baseUrl || !item || normalize(guess).length < 3) return false
-
-  const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`
-  const target =
-    mode === 'judul'
-      ? `${item.mainTitle}${item.altTitle ? ` / ${item.altTitle}` : ''}`
-      : `${item.fullName} (anime: ${item.animeTitle})`
-  const cleanGuess = String(guess || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 100)
-
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        max_tokens: 10,
-        reasoning: { effort: 'none' },
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You judge anime quiz answers. Reply ONLY "YES" or "NO". Reply YES if the guess clearly refers to the same character or title (including well-known short/partial titles, subtitles, abbreviations, minor typos, missing spaces, or romanization variants). Reply NO otherwise.',
-          },
-          { role: 'user', content: `Target: "${target}"\nGuess: "${cleanGuess}"` },
-        ],
-      }),
-      signal: AbortSignal.timeout(8_000),
-    })
-    if (!res.ok) return false
-    const data = await res.json()
-    const reply = String(data?.choices?.[0]?.message?.content || '').trim()
-    return /^\s*(yes|ya|benar|true)\b/i.test(reply)
-  } catch (error) {
-    ctx.logger?.warn?.({ err: error }, 'Gagal validasi jawaban anime via AI')
-    return false
-  }
+export function verifyAnimeWithAI(guess, item, mode, ctx = {}) {
+  return false
 }
 
-function formatAnswer(item, mode) {
+function formatAnswer(item) {
   if (!item) return ''
-  if (mode === 'judul') return `*${item.mainTitle}*${item.altTitle ? ` (${item.altTitle})` : ''}`
   return `*${item.fullName}* (${item.animeTitle})`
 }
 
-function formatHint(item, roundNumber, mode) {
-  if (mode === 'judul') {
-    const meta = [item.genres, item.year].filter(Boolean).join(' • ')
-    return [
-      `💡 *Hint #${roundNumber}*`,
-      `🔤 Judul: \`${maskHint(item.mainTitle)}\``,
-      ...(meta ? [`🏷️ ${meta}`] : []),
-    ].join('\n')
-  }
-  return `💡 *Hint #${roundNumber}*\n🎬 Anime: *${item.animeTitle}*\n🔤 Nama: \`${maskHint(item.fullName)}\``
+function formatHint(item, roundNumber) {
+  const meta = [item.genres, item.year].filter(Boolean).join(' • ')
+  return [
+    `💡 *Hint #${roundNumber}*`,
+    `🎬 Anime: *${item.animeTitle}*`,
+    `🔤 Nama: \`${maskHint(item.fullName)}\``,
+    ...(meta ? [`🏷️ ${meta}`] : []),
+  ].join('\n')
 }
 
 async function fetchAniListPage(query, pickField, mapper) {
-  const page = Math.floor(Math.random() * MAX_PAGES) + 1
+  const page = Math.floor(Math.random * MAX_PAGES) + 1
   const res = await fetch(ANILIST_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -193,19 +141,12 @@ async function fetchAniListPage(query, pickField, mapper) {
   const data = await res.json()
   const items = (data?.data?.Page?.[pickField] || [])
     .map(mapper)
-    .filter((item) => (item.fullName || item.mainTitle) && item.imageUrl && item.answers.length)
+    .filter((item) => item.fullName && item.imageUrl && item.answers.length)
   if (!items.length) throw new Error('Data anime kosong')
   return items
 }
 
 const fetchCharacterPage = () => fetchAniListPage(CHAR_QUERY, 'characters', buildCharacterEntry)
-const fetchTitlePage = () => fetchAniListPage(TITLE_QUERY, 'media', buildTitleEntry)
-
-async function fetchImageBuffer(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) })
-  if (!res.ok) throw new Error(`Image HTTP ${res.status}`)
-  return Buffer.from(await res.arrayBuffer())
-}
 
 function clearSession(chat) {
   const session = activeSessions.get(chat)
@@ -220,7 +161,7 @@ function scheduleStop(chat, session, sock, logger, timeoutMs = ROUND_TTL_MS) {
     if (activeSessions.get(chat) !== session) return
     const { current, mode } = session
     activeSessions.delete(chat)
-    const answer = current ? `\nJawaban: ${formatAnswer(current, mode)}` : ''
+    const answer = current ? `\nJawaban: ${formatAnswer(current)}` : ''
     sock
       .sendMessage(chat, { text: `⏱️ Waktu habis!${answer}\n🛑 Sesi tebak anime dihentikan.` })
       .catch((err) => logger?.warn?.({ err, chat }, 'Gagal mengirim timeout anime'))
@@ -233,7 +174,7 @@ async function nextUnseenItem(session) {
     if (!session.queue.length) {
       const batch = await session.loadPage()
       for (let i = batch.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1))
+        const j = Math.floor(Math.random * (i + 1))
         ;[batch[i], batch[j]] = [batch[j], batch[i]]
       }
       session.queue.push(...batch)
@@ -268,14 +209,11 @@ async function sendNextItem(ctx, session) {
     session.roundNumber += 1
     session.current = { ...picked, messageId: null, expiresAt: Date.now() + session.timeoutMs }
 
-    const isTitle = session.mode === 'judul'
     const caption = [
-      isTitle
-        ? `🎬 *TEBAK JUDUL ANIME #${session.roundNumber}*`
-        : `🎌 *TEBAK KARAKTER ANIME #${session.roundNumber}*`,
+      `🎌 *TEBAK KARAKTER ANIME #${session.roundNumber}*`,
       '',
-      isTitle ? `Apa judul anime ini?` : `Siapa nama karakter ini?`,
-      `Jawab ${isTitle ? 'judul' : 'nama'} • *hint* • *skip* • *stop* (60d)`,
+      `Siapa nama karakter ini?`,
+      `Jawab nama • *hint* • *skip* • *stop* (60d)`,
     ].join('\n')
 
     const sent = await ctx.sock.sendMessage(ctx.chat, { image, caption })
@@ -292,9 +230,53 @@ async function sendNextItem(ctx, session) {
   }
 }
 
+// Parse args: !anime genre romance 2011 2020 atau !anime 2011 2020
+function parseAnimeArgs(args) {
+  const result = { filterGenre: null, filterYearMin: null, filterYearMax: null }
+  
+  // Cek format: !anime genre romance 2011 2020
+  // atau !anime 2011 2020 (tanpa genre)
+  // args[0] bisa genre atau tahun pertama
+  
+  // Cari kata 'genre'
+  const genreIndex = args.findIndex((a) => a.toLowerCase() === 'genre')
+  if (genreIndex >= 0 && genreIndex + 1 < args.length) {
+    result.filterGenre = args[genreIndex + 1]
+    const yearArgs = args.slice(genreIndex + 2)
+    if (yearArgs.length >= 2) {
+      const y1 = parseInt(yearArgs[0], 10)
+      const y2 = parseInt(yearArgs[1], 10)
+      if (!isNaN(y1) && !isNaN(y2)) {
+        result.filterYearMin = Math.min(y1, y2)
+        result.filterYearMax = Math.max(y1, y2)
+      }
+    }
+  }
+  
+  // Format tanpa 'genre': !anime 2011 2020
+  if (result.filterGenre === null) {
+    // Cek apakah arg[0] adalah angka (tahun)
+    if (args.length >= 2 && !isNaN(parseInt(args[0], 10))) {
+      const y1 = parseInt(args[0], 10)
+      const y2 = parseInt(args[args.length - 1], 10)
+      if (!isNaN(y1) && !isNaN(y2)) {
+        result.filterYearMin = Math.min(y1, y2)
+        result.filterYearMax = Math.max(y1, y2)
+        result.filterGenre = null
+      }
+    }
+    // Atau arg[0] adalah genre dari daftar
+    else if (args.length >= 1 && GENRE_LIST.some(g => g.toLowerCase() === args[0].toLowerCase())) {
+      result.filterGenre = args[0]
+    }
+  }
+  
+  return result
+}
+
 export async function startAnimeSession(ctx, options = {}) {
   if (activeSessions.has(ctx.chat)) throw new Error('SESSION_ACTIVE')
-  const mode = options.mode === 'judul' ? 'judul' : 'karakter'
+  const mode = 'karakter'
   const session = {
     mode,
     roundNumber: 0,
@@ -304,10 +286,13 @@ export async function startAnimeSession(ctx, options = {}) {
     timer: null,
     advancing: false,
     skipCooldownUntil: 0,
-    loadPage: options.loadPage || (mode === 'judul' ? fetchTitlePage : fetchCharacterPage),
+    loadPage: options.loadPage || fetchCharacterPage,
     loadImage: options.loadImage || fetchImageBuffer,
-    aiJudge: options.aiJudge || verifyAnimeWithAI,
+    aiJudge: options.aiJudge || ((guess, item) => false),
     timeoutMs: options.timeoutMs || ROUND_TTL_MS,
+    filterGenre: options.filterGenre || null,
+    filterYearMin: options.filterYearMin || null,
+    filterYearMax: options.filterYearMax || null,
   }
   activeSessions.set(ctx.chat, session)
   await sendNextItem(ctx, session)
@@ -318,7 +303,7 @@ export default {
   name: 'anime',
   aliases: ['tebakanime', 'chara'],
   category: 'Game',
-  description: 'Tebak karakter/judul anime (!anime karakter | !anime judul)',
+  description: 'Tebak karakter anime (!anime). Format: !anime, !anime genre <nama>, atau !anime <tahun1> <tahun2>',
   cooldown: 5,
   isActive: (chat) => activeSessions.has(chat),
   hasPending(stanzaId, chat, text = '') {
@@ -333,6 +318,9 @@ export default {
     const lower = input.toLowerCase()
     const session = activeSessions.get(ctx.chat)
 
+    // Parse args untuk filter genre & tahun
+    const parsed = parseAnimeArgs(ctx.args || [])
+    
     if (session) {
       if (lower === 'skip' && Date.now() < session.skipCooldownUntil) {
         await ctx.react('❌').catch(() => {})
@@ -347,20 +335,20 @@ export default {
       if (!input) {
         const left = Math.max(1, Math.ceil((session.current.expiresAt - Date.now()) / 1000))
         await ctx.reply(
-          `⏳ Sesi tebak ${session.mode} anime masih aktif (#${session.roundNumber}, ${left} detik tersisa).\nKetik *${ctx.prefix}anime hint*, *${ctx.prefix}anime skip*, atau *${ctx.prefix}anime stop*.`,
+          `⏳ Sesi tebak karakter anime masih aktif (#${session.roundNumber}, ${left} detik tersisa).\nKetik *${ctx.prefix}anime hint*, *${ctx.prefix}anime skip*, atau *${ctx.prefix}anime stop*.`,
         )
         return 'skip-cooldown'
       }
 
       if (lower === 'hint') {
-        await ctx.reply(formatHint(session.current, session.roundNumber, session.mode))
+        await ctx.reply(formatHint(session.current, session.roundNumber))
         return 'skip-cooldown'
       }
 
       if (['stop', 'berhenti', 'end'].includes(lower)) {
         const { current, mode } = session
         clearSession(ctx.chat)
-        await ctx.reply(`🛑 Sesi tebak anime dihentikan.\nJawaban: ${formatAnswer(current, mode)}`)
+        await ctx.reply(`🛑 Sesi tebak anime dihentikan.\nJawaban: ${formatAnswer(current)}`)
         return 'skip-cooldown'
       }
 
@@ -369,7 +357,7 @@ export default {
         clearTimeout(session.timer)
         session.skipCooldownUntil = Date.now() + SKIP_COOLDOWN_MS
         const { current, mode } = session
-        await ctx.reply(`🏳️ Soal #${session.roundNumber} dilewati! Jawaban: ${formatAnswer(current, mode)}`)
+        await ctx.reply(`🏳️ Soal #${session.roundNumber} dilewati! Jawaban: ${formatAnswer(current)}`)
         try {
           await sendNextItem(ctx, session)
         } catch (error) {
@@ -380,11 +368,15 @@ export default {
       }
 
       const target = session.current
-      let matched = isAnimeMatch(input, target)
+      let matched = input.toLowerCase() === normalize(target.fullName) || input.toLowerCase() === normalize(target.animeTitle)
       if (!matched && normalize(input).length >= 3) {
-        matched = await session.aiJudge(input, target, session.mode, ctx)
-        if (activeSessions.get(ctx.chat) !== session || session.advancing || session.current !== target) {
-          return 'skip-cooldown'
+        const q = normalize(input)
+        matched = target.answers.includes(q)
+        if (!matched) {
+          const compact = q.replace(/\s+/g, '')
+          if (compact.length >= 3) {
+            matched = target.answers.some((a) => a.replace(/\s+/g, '') === compact)
+          }
         }
       }
 
@@ -396,7 +388,7 @@ export default {
         const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
         await ctx.react('🎉').catch(() => {})
         await ctx.reply(
-          `✅ Benar! ${formatAnswer(current, mode)} (+1 poin${rewardTag} • Total: ${total})\n➡️ Lanjut soal berikutnya...`,
+          `✅ Benar! ${formatAnswer(current)} (+1 poin${rewardTag} • Total: ${total})\n➡️ Lanjut soal berikutnya...`,
         )
         try {
           await sendNextItem(ctx, session)
@@ -411,16 +403,13 @@ export default {
       return 'skip-cooldown'
     }
 
-    const mode = input ? MODE_MAP[lower] : 'karakter'
-    if (!mode) {
-      await ctx.reply(
-        `ℹ️ Belum ada sesi tebak anime aktif. Ketik *${ctx.prefix}anime karakter* atau *${ctx.prefix}anime judul* untuk mulai.`,
-      )
-      return 'skip-cooldown'
-    }
-
+    // Start session dengan filter yang diparse dari args
     try {
-      await startAnimeSession(ctx, { mode })
+      await startAnimeSession(ctx, {
+        filterGenre: parsed.filterGenre,
+        filterYearMin: parsed.filterYearMin,
+        filterYearMax: parsed.filterYearMax,
+      })
     } catch (error) {
       if (error.message === 'SESSION_ACTIVE') {
         await ctx.reply('⏳ Sesi tebak anime masih aktif di chat ini.')
