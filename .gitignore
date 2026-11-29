@@ -1,0 +1,9 @@
+node_modules/
+session/
+data/
+.env
+qr.png
+bin/
+*.log
+.DS_Store
+Thumbs.db
