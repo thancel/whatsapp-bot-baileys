@@ -1,4 +1,5 @@
 import { config as appConfig } from '../config.js'
+import { formatRupiah, rewardMinigame } from '../lib/economy.js'
 import { addScore } from '../lib/leaderboard.js'
 import { maskHint } from '../lib/utils.js'
 
@@ -10,6 +11,13 @@ const PER_PAGE = 20
 const CHAR_QUERY = `{Page(page:__PAGE__,perPage:${PER_PAGE}){characters(sort:FAVOURITES_DESC){id name{full alternative}image{large}media(perPage:1,sort:POPULARITY_DESC){nodes{title{romaji english}}}}}}`
 const TITLE_QUERY = `{Page(page:__PAGE__,perPage:${PER_PAGE}){media(type:ANIME,sort:POPULARITY_DESC,isAdult:false){id title{romaji english}synonyms genres seasonYear coverImage{extraLarge large}}}}`
 const STOP_WORDS = new Set(['the', 'von', 'san', 'kun', 'chan', 'sama', 'shi'])
+const TITLE_STOP_WORDS = new Set([
+  'the', 'a', 'an', 'of', 'on', 'in', 'at', 'to', 'for', 'and', 'or', 'is', 'are', 'was',
+  'with', 'from', 'into', 'by', 'as', 'that', 'this', 'what', 'when', 'no', 'wa', 'ga',
+  'ni', 'wo', 'de', 'kara', 'made', 'dake', 'datta', 'ken', 'season', 'part', 'cour',
+  'film', 'movie', 'ova', 'special', 'edition', 'chapter', 'episode', 'story', 'time',
+  'beyond', 'end', 'new', 'final', '2nd', '3rd', '4th', 'ii', 'iii', 'iv',
+])
 const MODE_MAP = {
   judul: 'judul',
   title: 'judul',
@@ -66,10 +74,8 @@ export function buildTitleEntry(raw) {
 
   const candidates = [romaji, english, ...(raw?.synonyms || [])]
   for (const t of [romaji, english]) {
-    const idx = t.indexOf(':')
-    if (idx > 0) {
-      const head = t.slice(0, idx).trim()
-      if (normalize(head).length >= 4) candidates.push(head)
+    for (const part of t.split(/\s*[:/–]\s*|\s+-\s+/)) {
+      if (normalize(part).length >= 4) candidates.push(part)
     }
   }
 
@@ -95,7 +101,20 @@ export function isAnimeMatch(guess, item) {
   if (!q || !item?.answers?.length) return false
   if (item.answers.includes(q)) return true
   const compact = q.replace(/\s+/g, '')
-  return compact.length >= 3 && item.answers.some((a) => a.replace(/\s+/g, '') === compact)
+  if (compact.length >= 3 && item.answers.some((a) => a.replace(/\s+/g, '') === compact)) return true
+
+  if (item.mainTitle && !item.fullName) {
+    const qWords = q.split(' ').filter(Boolean)
+    const meaningful = qWords.filter((w) => w.length >= 4 && !TITLE_STOP_WORDS.has(w))
+    if (meaningful.length >= 1 || (qWords.length >= 2 && compact.length >= 6)) {
+      return item.answers.some((ans) => {
+        const aWords = new Set(ans.split(' '))
+        return qWords.every((w) => aWords.has(w))
+      })
+    }
+  }
+
+  return false
 }
 
 export async function verifyAnimeWithAI(guess, item, mode, ctx = {}) {
@@ -127,7 +146,7 @@ export async function verifyAnimeWithAI(guess, item, mode, ctx = {}) {
           {
             role: 'system',
             content:
-              'You judge anime quiz answers. Reply ONLY "YES" or "NO". Reply YES if the guess clearly refers to the same character or title despite minor typos, missing spaces, missing/extra letters, or romanization variants. Reply NO otherwise.',
+              'You judge anime quiz answers. Reply ONLY "YES" or "NO". Reply YES if the guess clearly refers to the same character or title (including well-known short/partial titles, subtitles, abbreviations, minor typos, missing spaces, or romanization variants). Reply NO otherwise.',
           },
           { role: 'user', content: `Target: "${target}"\nGuess: "${cleanGuess}"` },
         ],
@@ -256,7 +275,7 @@ async function sendNextItem(ctx, session) {
         : `🎌 *TEBAK KARAKTER ANIME #${session.roundNumber}*`,
       '',
       isTitle ? `Apa judul anime ini?` : `Siapa nama karakter ini?`,
-      `Reply ${isTitle ? 'judul' : 'nama'} • *hint* • *skip* • *stop* (60d)`,
+      `Jawab ${isTitle ? 'judul' : 'nama'} • *hint* • *skip* • *stop* (60d)`,
     ].join('\n')
 
     const sent = await ctx.sock.sendMessage(ctx.chat, { image, caption })
@@ -307,7 +326,7 @@ export default {
     const session = activeSessions.get(chat)
     if (!session?.current || session.advancing) return false
     if (/^(hint|skip|stop|berhenti|end)$/i.test(token)) return true
-    return session.current.messageId === stanzaId && token.length > 0 && token.length <= 100 && !token.includes('\n')
+    return (!stanzaId || session.current.messageId === stanzaId) && token.length > 0 && token.length <= 100 && !token.includes('\n')
   },
   async run(ctx) {
     const input = ctx.argsText.trim()
@@ -341,7 +360,7 @@ export default {
       if (['stop', 'berhenti', 'end'].includes(lower)) {
         const { current, mode } = session
         clearSession(ctx.chat)
-        await ctx.reply(`🛑 Sesi dihentikan.\nJawaban: ${formatAnswer(current, mode)}`)
+        await ctx.reply(`🛑 Sesi tebak anime dihentikan.\nJawaban: ${formatAnswer(current, mode)}`)
         return 'skip-cooldown'
       }
 
@@ -350,7 +369,7 @@ export default {
         clearTimeout(session.timer)
         session.skipCooldownUntil = Date.now() + SKIP_COOLDOWN_MS
         const { current, mode } = session
-        await ctx.reply(`🏳️ Dilewati! Jawaban: ${formatAnswer(current, mode)}`)
+        await ctx.reply(`🏳️ Soal #${session.roundNumber} dilewati! Jawaban: ${formatAnswer(current, mode)}`)
         try {
           await sendNextItem(ctx, session)
         } catch (error) {
@@ -373,10 +392,11 @@ export default {
         session.advancing = true
         clearTimeout(session.timer)
         const { current, mode } = session
-        const total = await addScore(ctx, 'anime')
+        const [total, reward] = await Promise.all([addScore(ctx, 'anime'), rewardMinigame(ctx, 1)])
+        const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
         await ctx.react('🎉').catch(() => {})
         await ctx.reply(
-          `✅ Benar! ${formatAnswer(current, mode)} (+1 poin • Total: ${total})\n➡️ Lanjut soal berikutnya...`,
+          `✅ Benar! ${formatAnswer(current, mode)} (+1 poin${rewardTag} • Total: ${total})\n➡️ Lanjut soal berikutnya...`,
         )
         try {
           await sendNextItem(ctx, session)
@@ -394,7 +414,7 @@ export default {
     const mode = input ? MODE_MAP[lower] : 'karakter'
     if (!mode) {
       await ctx.reply(
-        `⏱️ Belum ada sesi tebak anime aktif. Ketik *${ctx.prefix}anime karakter* atau *${ctx.prefix}anime judul* untuk mulai.`,
+        `ℹ️ Belum ada sesi tebak anime aktif. Ketik *${ctx.prefix}anime karakter* atau *${ctx.prefix}anime judul* untuk mulai.`,
       )
       return 'skip-cooldown'
     }

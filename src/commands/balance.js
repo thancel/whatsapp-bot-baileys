@@ -1,4 +1,4 @@
-import { economyErrorMessage, formatRupiah, getBalance } from '../lib/economy.js'
+import { economyErrorMessage, formatRupiah, getBalance, getBankStatus } from '../lib/economy.js'
 import { resolveTargets } from '../lib/group.js'
 import { jidToNumber } from '../lib/utils.js'
 
@@ -14,19 +14,34 @@ export default {
     let data
     try {
       data = await getBalance(ctx, targetJid)
+      if (data.bankBalance > 0) {
+        const bank = await getBankStatus(ctx, targetJid)
+        data = { ...data, bankBalance: bank.bankBalance }
+      }
     } catch (error) {
       ctx.logger?.warn?.({ err: error }, 'Gagal mengambil balance')
-      return ctx.reply(economyErrorMessage(error))
+      await ctx.reply(economyErrorMessage(error))
+      return 'skip-cooldown'
     }
 
     const label = targetJid ? `@${jidToNumber(targetJid)}` : `*${ctx.msg?.pushName || 'Kamu'}*`
+    const items = [
+      data.bankBalance > 0 ? `🏛️ Bank   : *${formatRupiah(data.bankBalance)}*` : '',
+      data.loanPrincipal > 0 ? `🏦 Hutang : *${formatRupiah(data.loanPrincipal)}*` : '',
+      data.rodTier > 0 ? `🎣 Joran  : *Tier ${data.rodTier}*` : '',
+      data.padlocks > 0 ? `🔒 Gembok : *${data.padlocks}x*` : '',
+      data.loanBoost > 0 ? `⚡ Boost Pinjaman : *${data.loanBoost}x*` : '',
+      data.luckCharges > 0 ? `🍀 Boost Luck : *${data.luckCharges}x*` : '',
+    ].filter(Boolean)
+
     const lines = [
       `💰 *BALANCE*`,
       '',
       `👤 Pemain : ${label}`,
       `💵 Saldo  : *${formatRupiah(data.balance)}*`,
+      ...items,
       '',
-      `Ketik *${ctx.prefix}daily* / *${ctx.prefix}work* untuk tambah saldo.`,
+      `Ketik *${ctx.prefix}daily*, *${ctx.prefix}work*, atau *${ctx.prefix}shop*.`,
     ]
 
     await ctx.reply({

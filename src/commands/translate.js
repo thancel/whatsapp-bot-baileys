@@ -32,14 +32,15 @@ export default {
     }
 
     if (!/^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(target) || !text) {
-      return ctx.reply(
-        `Contoh: *${ctx.prefix}tl en selamat pagi* atau reply pesan lalu kirim *${ctx.prefix}tl en*.`,
+      await ctx.reply(
+        `🌐 Format: *${ctx.prefix}tl <kode_bahasa> <teks>* atau reply pesan dengan *${ctx.prefix}tl [kode_bahasa]*.\nContoh: *${ctx.prefix}tl en selamat pagi*`,
       )
+      return 'skip-cooldown'
     }
 
     try {
       const { translated, detected } = await translateText(text, target)
-      await ctx.reply(`🌐 *${detected} → ${target}*\n\n${translated}`)
+      await ctx.reply(`🌐 *TERJEMAHAN (${detected} → ${target})*\n\n${translated}`)
     } catch (error) {
       ctx.logger.error({ err: error }, 'Gagal menerjemahkan')
       await ctx.reply('❌ Gagal menerjemahkan. Pastikan kode bahasa benar (id, en, ja, ar, ko, dll).')

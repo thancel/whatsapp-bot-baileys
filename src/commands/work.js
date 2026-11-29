@@ -16,7 +16,7 @@ export default {
   name: 'work',
   aliases: ['kerja'],
   category: 'Economy',
-  description: 'Kerja untuk dapat saldo Rupiah (cooldown 2 jam)',
+  description: 'Kerja untuk dapat saldo Rupiah (cooldown 5 menit)',
   cooldown: 3,
   async run(ctx) {
     let res
@@ -24,7 +24,8 @@ export default {
       res = await claimWork(ctx)
     } catch (error) {
       ctx.logger?.warn?.({ err: error }, 'Gagal menjalankan work')
-      return ctx.reply(economyErrorMessage(error))
+      await ctx.reply(economyErrorMessage(error))
+      return 'skip-cooldown'
     }
 
     if (!res?.worked) {
@@ -43,7 +44,7 @@ export default {
         `🛠️ Tugas  : Jadi ${job}`,
         `➕ Upah   : *+${formatRupiah(res.amount)}*`,
         `💵 Saldo  : *${formatRupiah(res.balance)}*`,
-        `⏳ Cooldown: 2 jam`,
+        `⏳ Cooldown: 5 menit`,
       ].join('\n'),
     )
   },

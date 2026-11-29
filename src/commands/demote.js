@@ -11,7 +11,7 @@ export default {
   async run(ctx) {
     const rawTargets = resolveTargets(ctx)
     if (!rawTargets.length) {
-      return ctx.reply(`Tag atau reply admin yang mau dicabut, lalu kirim *${ctx.prefix}demote*.`)
+      return ctx.reply(`ℹ️ Format: tag atau reply admin yang mau dicabut, lalu kirim *${ctx.prefix}demote*.`)
     }
 
     const targets = validTargets(ctx)

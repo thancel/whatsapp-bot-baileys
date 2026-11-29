@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { config as appConfig } from '../config.js'
+import { formatRupiah, rewardMinigame } from '../lib/economy.js'
 import { addScore } from '../lib/leaderboard.js'
 import { translateText } from './translate.js'
 
@@ -271,7 +272,7 @@ function formatQuestion(round, number) {
     '',
     ...round.options.map((opt, i) => `*${LABELS[i]}.* ${opt}`),
     '',
-    `Reply *A-${LABELS[round.options.length - 1]}* / jawaban • *skip* • *stop* (60d)`,
+    `Jawab *A-${LABELS[round.options.length - 1]}* / teks • *skip* • *stop* (60d)`,
   ].join('\n')
 }
 
@@ -395,7 +396,7 @@ export default {
       if (/^(skip|stop|berhenti|end)$/i.test(token)) {
         return !stanzaId || !session.pastMessageIds.has(stanzaId)
       }
-      if (stanzaId && session.current.messageId === stanzaId) {
+      if (!stanzaId || session.current.messageId === stanzaId) {
         return parseAnswerIndex(token, session.current.options) !== -1
       }
     }
@@ -492,12 +493,13 @@ export default {
 
       if (idx === round.correctIndex) {
         lockRound(session)
-        const total = await addScore(ctx, 'trivia')
+        const [total, reward] = await Promise.all([addScore(ctx, 'trivia'), rewardMinigame(ctx, 1)])
+        const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
         try {
           await ctx.react('🎉').catch(() => {})
           await ctx
             .reply(
-              `✅ Benar! Jawabannya *${LABELS[idx]}. ${round.options[idx]}* (+1 poin • Total: ${total})\n➡️ Lanjut soal berikutnya...`,
+              `✅ Benar! Jawabannya *${LABELS[idx]}. ${round.options[idx]}* (+1 poin${rewardTag} • Total: ${total})\n➡️ Lanjut soal berikutnya...`,
             )
             .catch(() => {})
           await sendNextRound(ctx, session)
@@ -534,7 +536,7 @@ export default {
       categoryId = null
     } else {
       if (/^([a-d]|skip|stop|berhenti)$/i.test(input)) {
-        await ctx.reply(`⏱️ Belum ada sesi kuis aktif. Ketik *${ctx.prefix}trivia* untuk memilih kategori.`)
+        await ctx.reply(`ℹ️ Belum ada sesi kuis aktif. Ketik *${ctx.prefix}trivia* untuk memilih kategori.`)
         return 'skip-cooldown'
       }
       const category = findCategory(input)

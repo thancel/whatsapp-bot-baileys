@@ -15,7 +15,8 @@ export default {
     const type = getContentType(inner)
 
     if (type !== 'stickerMessage') {
-      return ctx.reply(`Reply sebuah sticker dengan *${ctx.prefix}toimg*.`)
+      await ctx.reply(`🖼️ Format: reply sebuah sticker dengan *${ctx.prefix}toimg*.`)
+      return 'skip-cooldown'
     }
 
     await ctx.react('⏳')
@@ -30,7 +31,7 @@ export default {
 
       await ctx.sock.sendMessage(
         ctx.chat,
-        { image: png, caption: '✅ Sticker diubah menjadi gambar.' },
+        { image: png, caption: '✅ *Sticker berhasil diubah menjadi gambar.*' },
         { quoted: ctx.msg },
       )
       await ctx.react('✅')

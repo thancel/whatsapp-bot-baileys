@@ -11,7 +11,7 @@ export default {
   async run(ctx) {
     const rawTargets = resolveTargets(ctx)
     if (!rawTargets.length) {
-      return ctx.reply(`Tag atau reply anggota yang mau dijadikan admin, lalu kirim *${ctx.prefix}promote*.`)
+      return ctx.reply(`ℹ️ Format: tag atau reply anggota yang mau dijadikan admin, lalu kirim *${ctx.prefix}promote*.`)
     }
 
     const targets = validTargets(ctx)

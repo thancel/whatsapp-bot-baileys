@@ -29,7 +29,8 @@ export default {
   async run(ctx) {
     const city = ctx.argsText.trim()
     if (!city) {
-      return ctx.reply(`Contoh: *${ctx.prefix}cuaca Jakarta*`)
+      await ctx.reply(`🌍 Format: *${ctx.prefix}cuaca <nama kota>*\nContoh: *${ctx.prefix}cuaca Jakarta*`)
+      return 'skip-cooldown'
     }
 
     try {
@@ -40,7 +41,8 @@ export default {
       const place = geo?.results?.[0]
 
       if (!place) {
-        return ctx.reply(`❌ Kota *${city}* tidak ditemukan.`)
+        await ctx.reply(`❌ Kota *${city}* tidak ditemukan.`)
+        return 'skip-cooldown'
       }
 
       const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto`
@@ -53,11 +55,12 @@ export default {
 
       await ctx.reply(
         [
-          `🌍 *Cuaca ${location}*`,
+          `🌍 *CUACA — ${location}*`,
+          '',
           `• Kondisi : ${condition}`,
-          `• Suhu    : ${current.temperature_2m}°C (terasa ${current.apparent_temperature}°C)`,
-          `• Lembap  : ${current.relative_humidity_2m}%`,
-          `• Angin   : ${current.wind_speed_10m} km/jam`,
+          `• Suhu    : *${current.temperature_2m}°C* (terasa ${current.apparent_temperature}°C)`,
+          `• Lembap  : *${current.relative_humidity_2m}%*`,
+          `• Angin   : *${current.wind_speed_10m} km/jam*`,
         ].join('\n'),
       )
     } catch (error) {

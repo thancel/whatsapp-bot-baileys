@@ -6,6 +6,7 @@ import {
   getBalance,
   isBetToken,
   parseBet,
+  startCoinflipBet,
 } from '../lib/economy.js'
 
 const HEAD_ALIASES = new Set(['head', 'heads', 'h', 'kepala', 'gambar'])
@@ -31,8 +32,17 @@ export function parseCoinflipArgs(args = []) {
 
 export async function runCoinflip(ctx, { side, betToken }, deps = {}) {
   const fetchBal = deps.getBalance || getBalance
+  const startBet = deps.startFlip || startCoinflipBet
   const adjust = deps.adjustBalance || adjustBalance
-  const flip = deps.flip || (() => (randomInt(0, 2) === 0 ? 'head' : 'tail'))
+  const flipOutcome =
+    deps.flip ||
+    ((choice, boosted) => {
+      if (boosted) {
+        const win = randomInt(0, 100) < 55
+        return win ? choice : choice === 'head' ? 'tail' : 'head'
+      }
+      return randomInt(0, 2) === 0 ? 'head' : 'tail'
+    })
 
   let bet
   if (/^(all|allin|half|50%)$/i.test(betToken)) {
@@ -50,13 +60,13 @@ export async function runCoinflip(ctx, { side, betToken }, deps = {}) {
     }
   }
 
-  const debit = await adjust(ctx, -bet)
+  const debit = await startBet(ctx, bet)
   if (!debit.ok) {
     await ctx.reply(`❌ Saldo kamu (*${formatRupiah(debit.balance)}*) tidak cukup untuk taruhan *${formatRupiah(bet)}*.`)
     return 'skip-cooldown'
   }
 
-  const outcome = flip()
+  const outcome = flipOutcome(side, debit.boosted)
   const won = outcome === side
   let balance = debit.balance
 
@@ -68,6 +78,7 @@ export async function runCoinflip(ctx, { side, betToken }, deps = {}) {
   await ctx.reply(
     [
       '🪙 *COINFLIP*',
+      ...(debit.boosted ? [`🍀 *Boost Luck +5% aktif!* (Sisa: ${debit.luckCharges}x)`] : []),
       '',
       `🎯 Pilihan : *${side.toUpperCase()}*`,
       `🪙 Hasil   : *${outcome.toUpperCase()}*`,

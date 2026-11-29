@@ -1,3 +1,4 @@
+import { formatRupiah, rewardMinigame } from '../lib/economy.js'
 import { addScore } from '../lib/leaderboard.js'
 import { maskHint } from '../lib/utils.js'
 
@@ -130,7 +131,7 @@ async function sendNextFlag(ctx, session) {
       `🏳️ *TEBAK BENDERA #${session.roundNumber}*`,
       '',
       `Bendera negara apakah ini?`,
-      `Reply nama negara • *hint* • *skip* • *stop* (60d)`,
+      `Jawab nama negara • *hint* • *skip* • *stop* (60d)`,
     ].join('\n')
 
     const sent = await ctx.sock.sendMessage(ctx.chat, { image, caption })
@@ -177,7 +178,7 @@ export default {
     const session = activeSessions.get(chat)
     if (!session?.current || session.advancing) return false
     if (/^(hint|skip|stop|berhenti|end)$/i.test(token)) return true
-    return session.current.messageId === stanzaId && token.length > 0 && token.length <= 40 && !token.includes('\n')
+    return (!stanzaId || session.current.messageId === stanzaId) && token.length > 0 && token.length <= 40 && !token.includes('\n')
   },
   async run(ctx) {
     const input = ctx.argsText.trim()
@@ -213,7 +214,7 @@ export default {
       if (['stop', 'berhenti', 'end'].includes(lower)) {
         const { current } = session
         clearSession(ctx.chat)
-        await ctx.reply(`🛑 Sesi dihentikan.\nJawaban: *${current.idName}* (${current.enName})`)
+        await ctx.reply(`🛑 Sesi tebak bendera dihentikan.\nJawaban: *${current.idName}* (${current.enName})`)
         return 'skip-cooldown'
       }
 
@@ -222,7 +223,7 @@ export default {
         clearTimeout(session.timer)
         session.skipCooldownUntil = Date.now() + SKIP_COOLDOWN_MS
         const { current } = session
-        await ctx.reply(`🏳️ Dilewati! Jawaban: *${current.idName}* (${current.enName})`)
+        await ctx.reply(`🏳️ Soal #${session.roundNumber} dilewati! Jawaban: *${current.idName}* (${current.enName})`)
         try {
           await sendNextFlag(ctx, session)
         } catch (error) {
@@ -236,10 +237,11 @@ export default {
         session.advancing = true
         clearTimeout(session.timer)
         const { current } = session
-        const total = await addScore(ctx, 'tebakbendera')
+        const [total, reward] = await Promise.all([addScore(ctx, 'tebakbendera'), rewardMinigame(ctx, 1)])
+        const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
         await ctx.react('🎉').catch(() => {})
         await ctx.reply(
-          `✅ Benar! *${current.idName}* (${current.enName}) (+1 poin • Total: ${total})\n➡️ Lanjut bendera berikutnya...`,
+          `✅ Benar! *${current.idName}* (${current.enName}) (+1 poin${rewardTag} • Total: ${total})\n➡️ Lanjut bendera berikutnya...`,
         )
         try {
           await sendNextFlag(ctx, session)
@@ -255,7 +257,7 @@ export default {
     }
 
     if (input) {
-      await ctx.reply(`⏱️ Belum ada sesi tebak bendera aktif. Ketik *${ctx.prefix}tebakbendera* untuk mulai.`)
+      await ctx.reply(`ℹ️ Belum ada sesi tebak bendera aktif. Ketik *${ctx.prefix}tebakbendera* untuk mulai.`)
       return 'skip-cooldown'
     }
 

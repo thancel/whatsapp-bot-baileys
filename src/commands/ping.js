@@ -8,7 +8,7 @@ export default {
   async run(ctx) {
     const start = Date.now()
     await ctx.reply(
-      `🏓 *Pong!*\n⚡ Respon: ${Date.now() - start} ms\n⏱️ Uptime: ${runtime()}`,
+      `🏓 *PONG!*\n⚡ Respon : *${Date.now() - start} ms*\n⏱️ Uptime : *${runtime()}*`,
     )
   },
 }

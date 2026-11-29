@@ -15,7 +15,8 @@ export default {
     const type = getContentType(inner)
 
     if (type !== 'videoMessage' && type !== 'audioMessage') {
-      return ctx.reply(`Kirim atau reply video/audio dengan *${ctx.prefix}tomp3*.`)
+      await ctx.reply(`🎵 Format: kirim/reply video atau audio dengan *${ctx.prefix}tomp3*.`)
+      return 'skip-cooldown'
     }
 
     await ctx.react('⏳')

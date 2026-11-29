@@ -1,37 +1,28 @@
 # Bot WhatsApp (Baileys + Node.js)
 
-Bot WhatsApp sederhana namun rapi, dibangun dengan [Baileys](https://github.com/WhiskeySockets/Baileys). Perintah dimuat otomatis dari folder `src/commands`, sesi login tersimpan permanen, dan mendukung login lewat **QR** maupun **kode pairing**.
+Bot WhatsApp multifungsi berbasis [Baileys](https://github.com/WhiskeySockets/Baileys) dengan sistem plugin otomatis di `src/commands`, dukungan **QR / Pairing Code**, **Media & Downloader**, **Minigame berhadiah Rupiah**, serta sistem **Ekonomi, Bank (+1.5%/jam), Toko, Pinjaman, dan Rob** terintegrasi **Supabase**.
 
 > ⚠️ Baileys adalah library tidak resmi (bukan WhatsApp Business API). Gunakan **nomor cadangan**, bukan nomor utama. Risiko banned sepenuhnya tanggung jawab pengguna.
 
 ---
 
-## Fitur
+## Fitur Utama
 
-- Login QR atau pairing code, sesi tersimpan di folder `session/` (tidak perlu scan ulang setiap restart).
-- Sistem command/plugin otomatis: cukup tambah file di `src/commands`.
-- Cek permission: khusus owner, khusus grup, khusus admin grup, dan bot harus admin.
-- Command bawaan:
-  - `menu` — daftar perintah
-  - `ping` — cek bot aktif + uptime
-  - `owner` — kontak owner
-  - `sticker` — gambar jadi stiker
-  - `toimg` — stiker jadi gambar
-  - `download` — unduh video 360p/720p, gambar, atau audio dari link
-  - `music` — unduh musik MP3 320 kbps dari Spotify/YouTube atau pencarian
-  - `tagall` / `hidetag` — tag semua anggota
-  - `kick` / `promote` / `demote` — kelola anggota (admin)
-  - `groupinfo` — info grup
-- Auto-reconnect saat koneksi terputus.
-- Cache metadata grup agar tidak spam request.
+- **Login QR & Pairing Code** — sesi tersimpan permanen di folder `session/`, auto-reconnect saat terputus, dan cache metadata grup.
+- **Auto-load Command & Cooldown** — tambah file di `src/commands` langsung aktif di `!menu`, dilengkapi antrean berurutan per chat dan proteksi cooldown per command.
+- **Media & Utilitas** — stiker gambar/video (`!sticker`, `!brat`), ekstrak gambar/MP3 (`!toimg`, `!tomp3`), kompresi media (`!compress`), downloader sosmed (`!download`), musik MP3 320 kbps (`!music`), QR code, terjemahan, cuaca, dan TTS.
+- **Grup & Moderasi** — `!tagall`, `!hidetag`, `!kick`, `!promote`, `!demote`, `!groupinfo` dengan cek permission owner/admin/bot-admin.
+- **Minigame & Papan Skor** — `!trivia`, `!tebakbendera`, `!anime`, `!math`, dan `!blackjack`. Setiap **1 poin** minigame otomatis memberi hadiah **Rp1.000** ke saldo.
+- **Ekonomi & Bank (Supabase)** — `!daily`, `!work`, `!fish` (joran Tier 1–3), `!coinflip`, `!slot`, `!dice`, `!bank` (bunga **+1.5%/jam** & aman dari `!rob`), `!loan`, `!shop`/`!buy` (termasuk **Gembok Keamanan**), `!transfer`, `!rob`, `!profile`, dan `!leaderboard`.
 
 ---
 
 ## Persyaratan
 
-- **Node.js 20 atau lebih baru** (sudah diuji di Node 24)
-- npm
+- **Node.js 20 atau lebih baru** (diuji di Node.js 24)
+- **npm**
 - Nomor WhatsApp aktif (disarankan nomor cadangan)
+- Project **Supabase** *(opsional, wajib jika mengaktifkan fitur Ekonomi, Bank, & Leaderboard)*
 
 ## Instalasi
 
@@ -39,30 +30,43 @@ Bot WhatsApp sederhana namun rapi, dibangun dengan [Baileys](https://github.com/
 npm install
 ```
 
+---
+
 ## Konfigurasi
 
-Edit file `.env` (atau salin dari `.env.example`):
+Salin `.env.example` menjadi `.env`, lalu isi sesuai kebutuhan:
 
-```env
-BOT_NAME=Bot WA
-PREFIX=!
-OWNER_NUMBER=6281234567890
-PAIRING_NUMBER=
-READ_MESSAGES=true
-MARK_ONLINE=false
-LOG_LEVEL=info
+```bash
+cp .env.example .env
 ```
 
 | Variabel | Keterangan |
 |---|---|
-| `BOT_NAME` | Nama bot yang muncul di menu |
-| `PREFIX` | Awalan perintah, default `!` |
-| `OWNER_NUMBER` | Nomor owner, pisahkan koma jika lebih dari satu. Format `628xxx` tanpa `+` |
-| `PAIRING_NUMBER` | Isi nomor bot untuk login pakai kode pairing. Kosongkan untuk QR |
-| `READ_MESSAGES` | `true` = pesan perintah ditandai sudah dibaca |
+| `BOT_NAME` | Nama bot yang muncul di `!menu` (default `Bot WA`) |
+| `PREFIX` | Awalan perintah, pisahkan koma/spasi (default `!,.,/`) |
+| `OWNER_NUMBER` | Nomor owner (`628xxx` tanpa `+`), pisahkan koma jika lebih dari satu |
+| `PAIRING_NUMBER` | Isi nomor bot (`628xxx`) untuk login kode pairing; kosongkan untuk scan QR |
+| `SESSION_DIR` | Folder penyimpanan sesi Baileys (opsional, default `session`) |
+| `READ_MESSAGES` | `true` = tandai pesan perintah sudah dibaca |
 | `MARK_ONLINE` | `true` = status selalu online |
-| `LOG_LEVEL` | Level log Baileys (`info`, `warn`, `error`, `silent`, dll.) |
-| `YTDLP_COOKIES` | Opsional, path `cookies.txt` untuk konten yang butuh login |
+| `LOG_LEVEL` | Level log (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`) |
+| `YTDLP_COOKIES` | Opsional, path file `cookies.txt` (format Netscape) untuk link yang butuh login |
+| `SUPABASE_URL` | URL project Supabase (untuk leaderboard & sistem ekonomi) |
+| `SUPABASE_ANON_KEY` | Anon key Supabase (fallback jika service role key kosong) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key Supabase (direkomendasikan untuk RPC ekonomi) |
+| `AI_API_URL` | Endpoint OpenAI-compatible untuk translate selektif `!trivia` & toleransi typo `!anime` |
+| `AI_API_KEY` | API key untuk layanan AI (opsional) |
+| `AI_MODEL` | Nama model AI (default `bot-tools`) |
+
+### Setup Database (Supabase)
+
+Jika memakai fitur Ekonomi & Leaderboard:
+
+1. Buka **SQL Editor** di dashboard Supabase.
+2. Jalankan seluruh isi file `supabase/schema.sql` (membuat tabel `leaderboard` dan `economy` beserta fungsi RPC atomik untuk daily, work, fish, bank + bunga 1.5%/jam, loan, shop, transfer, dan rob).
+3. Isi `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` di `.env`.
+
+---
 
 ## Menjalankan Bot
 
@@ -70,107 +74,150 @@ LOG_LEVEL=info
 npm start
 ```
 
+Untuk mode pengembangan (auto-restart saat file di `src/` berubah):
+
+```bash
+npm run dev
+```
+
 ### Login dengan QR
 
 1. Jalankan `npm start`.
-2. QR muncul di terminal, dan juga disimpan sebagai `qr.png` di folder proyek.
+2. QR muncul di terminal dan disimpan sementara sebagai `qr.png`.
 3. Buka WhatsApp di HP → **Perangkat tertaut** → **Tautkan perangkat** → scan QR.
-4. Setelah muncul `✅ Terhubung sebagai ...`, bot siap dipakai. File `qr.png` otomatis dihapus.
+4. Setelah muncul `✅ Terhubung sebagai ...`, `qr.png` otomatis dihapus.
 
-### Login dengan kode pairing (tanpa QR)
+### Login dengan Kode Pairing (tanpa QR)
 
 1. Isi `PAIRING_NUMBER=628xxx` di `.env` (nomor WhatsApp bot).
-2. Jalankan `npm start`.
-3. Terminal menampilkan kode 8 digit, contoh `ABCD-1234`.
-4. Buka WhatsApp → **Perangkat tertaut** → **Tautkan dengan nomor telepon** → masukkan kode.
-5. Setelah terhubung, kosongkan kembali `PAIRING_NUMBER` agar tidak meminta kode lagi.
+2. Jalankan `npm start`, lalu salin kode 8 digit dari terminal (contoh `ABCD-1234`).
+3. Buka WhatsApp → **Perangkat tertaut** → **Tautkan dengan nomor telepon** → masukkan kode.
+4. Setelah terhubung, kosongkan kembali `PAIRING_NUMBER` agar tidak meminta kode ulang.
 
-> Folder `session/` menyimpan kredensial login. **Jangan bagikan atau commit folder ini.** Untuk logout, hapus folder `session/` lalu jalankan ulang.
+> Folder `session/` dan file `.env` berisi kredensial sensitif — **jangan dibagikan atau di-commit ke Git**. Untuk logout, hapus folder `session/` lalu jalankan ulang.
+
+---
+
+## Pengujian
+
+Jalankan test suite (menggunakan mock Baileys & mock Supabase, tidak butuh koneksi WA/DB live):
+
+```bash
+node test/handler.test.js
+```
 
 ---
 
 ## Daftar Perintah
 
+### Umum & Grup
+
 | Perintah | Alias | Keterangan | Akses |
 |---|---|---|---|
-| `!menu` | `!help`, `!bantuan` | Daftar perintah | Semua |
-| `!ping` | `!p` | Cek bot + uptime | Semua |
+| `!menu` | `!help`, `!bantuan` | Daftar semua perintah | Semua |
+| `!ping` | `!p` | Cek status bot & uptime | Semua |
 | `!owner` | `!creator` | Kirim kontak owner | Semua |
-| `!sticker` | `!s`, `!stiker` | Gambar → stiker (kirim/reply gambar) | Semua |
-| `!toimg` | `!toimage` | Stiker → gambar (reply stiker) | Semua |
-| `!download` | `!dl` | Unduh video 360p/720p, gambar, atau audio dari link | Semua |
-| `!music` | `!musik`, `!song`, `!lagu` | Unduh musik MP3 320 kbps (Spotify/YouTube/pencarian) | Semua |
-| `!groupinfo` | `!ginfo`, `!infogrup` | Info grup | Grup |
-| `!tagall` | `!everyone` | Tag semua anggota | Admin grup |
-| `!hidetag` | `!h` | Tag semua tanpa daftar nama | Admin grup |
+| `!groupinfo` | `!ginfo`, `!infogrup` | Informasi grup | Grup |
+| `!tagall` | `!everyone` | Tag semua anggota grup | Admin grup |
+| `!hidetag` | `!h` | Tag semua anggota tanpa daftar nama | Admin grup |
 | `!kick` | `!tendang` | Keluarkan anggota (tag/reply) | Admin + bot admin |
-| `!promote` | `!jadikanadmin` | Jadikan admin (tag/reply) | Admin + bot admin |
-| `!demote` | `!cabutadmin` | Cabut admin (tag/reply) | Admin + bot admin |
+| `!promote` | `!jadikanadmin` | Jadikan anggota admin (tag/reply) | Admin + bot admin |
+| `!demote` | `!cabutadmin` | Cabut status admin (tag/reply) | Admin + bot admin |
 
-Contoh:
-- Kirim gambar dengan caption `!sticker`, atau reply gambar lalu kirim `!sticker`.
-- `!kick @user` atau reply pesan user lalu kirim `!kick`.
-- `!tagall Rapat jam 8 malam`.
+### Media & Utilitas
 
-## Downloader
+| Perintah | Alias | Keterangan |
+|---|---|---|
+| `!sticker` | `!s`, `!stiker` | Gambar/video/GIF → stiker (kirim/reply media) |
+| `!brat` | `!stext` | Stiker teks ala brat (`!brat halo`) |
+| `!toimg` | `!toimage` | Stiker → gambar (reply stiker) |
+| `!tomp3` | `!toaudio`, `!mp3` | Ekstrak audio MP3 dari video/audio |
+| `!compress` | `!kompres`, `!cmp` | Kompres foto/video (50% atau target resolusi, maks 30 dtk) |
+| `!download` | `!dl` | Unduh video (`360`/`480`/`720`/`1080`), gambar, atau `audio` dari link |
+| `!music` | `!musik`, `!song`, `!lagu` | Unduh musik MP3 320 kbps dari Spotify/YouTube atau pencarian judul |
+| `!qr` | `!qrcode` | Buat gambar QR code dari teks atau link |
+| `!translate` | `!tl`, `!terjemah` | Terjemahkan teks (`!tl en selamat pagi`) |
+| `!cuaca` | `!weather` | Cek prakiraan cuaca kota (`!cuaca Jakarta`) |
+| `!tts` | `!say`, `!voice` | Ubah teks jadi Voice Note (`!tts halo`, `!tts en hello`) |
+
+### Game & Leaderboard
+
+| Perintah | Alias | Keterangan |
+|---|---|---|
+| `!trivia` | `!tr`, `!kuis`, `!quiz` | Kuis trivia berkelanjutan (`+Rp1.000/poin`) |
+| `!tebakbendera` | `!bendera`, `!flag` | Tebak bendera negara ID/EN (`+Rp1.000/poin`) |
+| `!anime` | `!tebakanime`, `!chara` | Tebak karakter atau judul anime (`+Rp1.000/poin`) |
+| `!math` | `!mtk`, `!hitung`, `!mathblitz` | Adu cepat hitung (`mudah`/`sedang`/`sulit`, `1–3 poin` × Rp1.000) |
+| `!blackjack` | `!bj` | Main Blackjack 21 (gratis `+Rp1.000` atau taruhan `!bj 10k`) |
+| `!coinflip` | `!cf` | Taruhan lempar koin `head`/`tail` (`!cf 10k head`) |
+| `!slot` | `!slots` | Mesin slot Rupiah (3💎 = 12x, 3🔔 = 8x, 3 buah = 5x, 2 sama = 1.4x) |
+| `!dice` | `!dadu` | Lempar dadu (`1–6` = 5x, `besar`/`kecil`/`genap`/`ganjil` = 2x) |
+| `!leaderboard` | `!lb`, `!skor`, `!top`, `!rank` | Papan peringkat skor & saldo (`!top point`, `!top bal`, `!top trivia`) |
+
+### Ekonomi & Bank
+
+| Perintah | Alias | Keterangan |
+|---|---|---|
+| `!balance` | `!bal`, `!cash` | Cek saldo tunai, bank, hutang, dan item |
+| `!profile` | `!profil`, `!me`, `!stat`, `!stats` | Profil lengkap saldo, bank, inventaris, pinjaman & skor |
+| `!daily` | `!claim` | Klaim harian Rp50rb–Rp100rb (reset jam 12:00 WIB) |
+| `!work` | `!kerja` | Kerja berhadiah Rupiah (cooldown 5 menit) |
+| `!fish` | `!mancing`, `!fishing`, `!pancing` | Mancing ikan sesuai tier joran (cooldown 3 menit) |
+| `!bank` | `!brankas`, `!tabungan` | Cek brankas bank (**+1.5%/jam** & aman dari `!rob`) |
+| `!deposit` | `!depo`, `!setor`, `!simpan` | Setor saldo tunai ke bank (`!depo 50k` / `!depo all`) |
+| `!withdraw` | `!wd`, `!tarik` | Tarik saldo dari bank ke tunai (`!wd 50k` / `!wd all`) |
+| `!transfer` | `!tf`, `!pay`, `!kirim` | Transfer saldo ke user lain (`!tf @user 10k`) |
+| `!loan` | `!pinjam`, `!hutang`, `!utang` | Pinjam & bayar hutang (limit awal Rp250rb, bunga telat 5%/hari) |
+| `!shop` | `!toko`, `!store` | Lihat daftar item toko (Boost Pinjaman, Boost Luck, Joran 1–3, Gembok) |
+| `!buy` | `!beli` | Beli item di toko (`!buy gembok`, `!buy joran1`) |
+| `!rob` | `!malak`, `!rampok`, `!curi` | Rampok saldo tunai user lain (`!rob @user`, bisa digagalkan Gembok) |
+
+---
+
+## Downloader & Musik
 
 ```text
 !download <link>          → video 360p (default)
-!download 720 <link>      → video 720p
-!download 480 <link>      → video 480p
-!download 1080 <link>     → video 1080p
-!download audio <link>    → suara saja (mp3)
+!download 720 <link>      → video 720p (tersedia 480 / 1080)
+!download audio <link>    → audio MP3
+!music <link/judul>       → MP3 320 kbps + cover art & metadata
 ```
 
-- Mendukung YouTube, TikTok, Instagram, X/Twitter, Facebook, dan situs lain yang didukung **yt-dlp**.
-- Video/gambar dari post foto otomatis dikenali: hasil gambar dikirim sebagai foto.
-- Batas unduhan **50 MB**. Video lebih dari 50 MB ditolak dengan pesan *"Video lebih dari 50 MB, permintaan ditolak."*
-- Video di atas 15 MB dikirim sebagai dokumen agar tidak gagal.
-- Pesan status tidak dihapus: setelah selesai, pesan itu berubah menjadi **✅ Berhasil** atau **❌ Gagal**.
-- `bin/yt-dlp.exe` sudah disertakan. Jika file itu hilang, bot mengunduhnya otomatis saat pertama dipakai.
-- Kualitas 720p/1080p digabung dengan **ffmpeg** (sudah termasuk lewat paket `ffmpeg-static`).
-- Konten privat/butuh login: isi `YTDLP_COOKIES` di `.env` dengan path file `cookies.txt` (format Netscape).
-- Gunakan hanya untuk konten yang kamu berhak unduh.
-
-### Musik (`!music`)
-
-```text
-!music <link Spotify>    → MP3 320 kbps dari lagu Spotify
-!music <link YouTube>    → MP3 320 kbps dari video/lagu YouTube
-!music <judul lagu>      → cari otomatis lalu unduh
-```
-
-- Output **MP3 320 kbps** dengan metadata (judul/artis) dan cover art yang ditanam ke file.
-- Link Spotify dibaca lewat oEmbed publik, lalu lagunya dicari di YouTube (yt-dlp tidak mendukung Spotify secara langsung). Gunakan link **track**, bukan album/playlist.
-- File di atas 15 MB dikirim sebagai dokumen agar tidak gagal.
-- Batas maksimal **50 MB**; lebih dari itu permintaan ditolak.
-- Pesan status berubah menjadi **✅ Berhasil** atau **❌ Gagal** setelah proses selesai.
-- Butuh **ffmpeg** untuk konversi, metadata, dan cover.
+- Mendukung YouTube, TikTok, Instagram, X/Twitter, Facebook, Spotify (track → dicari di YouTube), dan situs lain yang didukung **yt-dlp**.
+- Batas unduhan **50 MB**; file di atas **15 MB** otomatis dikirim sebagai dokumen agar tidak gagal.
+- `bin/yt-dlp.exe` diunduh otomatis jika belum ada; penggabungan video/audio dan konversi memakai `ffmpeg-static`.
+- Untuk konten privat/butuh login, isi `YTDLP_COOKIES` di `.env` ke file `cookies.txt` (jangan di-commit).
 
 ---
 
 ## Struktur Folder
 
-```
+```text
 BOT_WA/
 ├─ src/
-│  ├─ index.js          # koneksi WhatsApp, QR/pairing, reconnect
-│  ├─ config.js         # baca .env
-│  ├─ handler.js        # parsing pesan, permission, eksekusi command
-│  ├─ commands/         # semua command (auto-load)
-│  │  ├─ menu.js
-│  │  ├─ ping.js
-│  │  ├─ sticker.js
-│  │  └─ ...
+│  ├─ index.js              # koneksi WhatsApp, QR/pairing, auto-reconnect
+│  ├─ config.js             # konfigurasi dari .env
+│  ├─ handler.js            # parsing pesan, permission, cooldown, antrean chat
+│  ├─ commands/             # semua command (auto-load ke !menu)
 │  └─ lib/
-│     ├─ commands.js    # loader command
-│     ├─ group.js       # helper target grup
-│     └─ utils.js       # helper umum
-├─ session/             # kredensial login (dibuat otomatis, jangan di-share)
-├─ .env                 # konfigurasi (jangan di-commit)
+│     ├─ commands.js        # loader command
+│     ├─ downloader.js      # wrapper yt-dlp & ffmpeg
+│     ├─ economy.js         # helper ekonomi, bank, shop, rob (Supabase RPC)
+│     ├─ group.js           # helper target & admin grup
+│     ├─ leaderboard.js     # skor minigame
+│     └─ utils.js           # helper media & teks
+├─ supabase/
+│  └─ schema.sql            # skema tabel & RPC PostgreSQL untuk Supabase
+├─ test/
+│  └─ handler.test.js       # test suite handler, minigame, & economy
+├─ session/                 # kredensial login (diabaikan git, jangan dibagikan)
+├─ .env                     # konfigurasi lokal (diabaikan git)
 ├─ .env.example
+├─ .gitignore
 └─ package.json
 ```
+
+---
 
 ## Menambah Command Baru
 
@@ -182,8 +229,9 @@ export default {
   aliases: ['hi'],
   category: 'Umum',
   description: 'Sapaan sederhana',
+  cooldown: 3, // opsional (detik)
 
-  // Opsional:
+  // Opsional permission:
   // groupOnly: true,
   // ownerOnly: true,
   // adminOnly: true,
@@ -202,14 +250,15 @@ Restart bot — command langsung terdaftar dan otomatis muncul di `!menu`.
 | Properti | Keterangan |
 |---|---|
 | `ctx.sock` | Socket Baileys (`sendMessage`, `groupMetadata`, dll.) |
-| `ctx.msg` | Pesan asli |
-| `ctx.chat` | JID chat (grup/DM) |
-| `ctx.sender` | JID pengirim |
-| `ctx.text`, `ctx.args`, `ctx.argsText` | Teks lengkap dan argumen setelah command |
-| `ctx.reply(text)` | Balas pesan (otomatis quote) |
-| `ctx.react(emoji)` | Reaksi ke pesan |
+| `ctx.msg`, `ctx.message` | Objek pesan Baileys & pesan yang sudah di-unwrap |
+| `ctx.chat` | JID chat (grup atau DM) |
+| `ctx.sender`, `ctx.senderNumber` | JID pengirim & nomor bersih |
+| `ctx.prefix`, `ctx.command` | Prefix yang dipakai & nama command |
+| `ctx.text`, `ctx.args`, `ctx.argsText` | Teks lengkap, array argumen, dan string argumen |
+| `ctx.reply(content)` | Balas pesan (quote otomatis; dukung string atau objek pesan) |
+| `ctx.react(emoji)` | Reaksi emoji ke pesan |
 | `ctx.quoted` | Pesan yang di-reply (`{ key, message }`) |
-| `ctx.isGroup`, `ctx.isOwner`, `ctx.isAdmin`, `ctx.isBotAdmin` | Status |
+| `ctx.isGroup`, `ctx.isOwner`, `ctx.isAdmin`, `ctx.isBotAdmin` | Status akses |
 | `ctx.getGroupMetadata()` | Metadata grup (cached) |
 | `ctx.config`, `ctx.logger`, `ctx.commands` | Konfigurasi, logger, registry command |
 
@@ -217,42 +266,16 @@ Restart bot — command langsung terdaftar dan otomatis muncul di `!menu`.
 
 ## Troubleshooting
 
-**QR tidak muncul / terus reconnect**
-Pastikan internet stabil, lalu hapus folder `session/` dan jalankan ulang. Cek juga `LOG_LEVEL=debug` untuk detail error. Jika QR di terminal tampak rusak, buka file `qr.png` yang dibuat otomatis, atau gunakan login kode pairing.
-
-**`Sesi logout / tidak valid`**
-Sesi sudah tidak berlaku (misalnya logout dari HP). Hapus folder `session/`, jalankan ulang, lalu login lagi.
-
-**Kode pairing gagal**
-Pastikan `PAIRING_NUMBER` memakai format internasional tanpa `+` (contoh `6281234567890`) dan nomor belum tertaut ke WhatsApp Web lain. Tunggu beberapa detik setelah `npm start` sebelum memasukkan kode.
-
-**Error `Connection Failure` / `405`**
-Versi WhatsApp Web berubah. Perbarui Baileys ke versi terbaru:
-```bash
-npm install @whiskeysockets/baileys@latest
-```
-Proyek ini memakai Baileys **7.x** (`7.0.0-rc14`). Jika masih gagal, cek [rilis Baileys](https://github.com/WhiskeySockets/Baileys/releases) untuk versi yang direkomendasikan.
-
-**Sharp gagal di Windows**
-Jalankan `npm rebuild sharp`. Sharp membutuhkan Windows 10/11 64-bit; biasanya binary prebuilt sudah otomatis.
-
-**Bot tidak merespons perintah**
-Cek prefix di `.env`, pastikan pesan diawali prefix (`!menu`), dan lihat log terminal untuk error.
-
-**`!download` gagal / link tidak didukung**
-Pastikan link bisa dibuka tanpa login. Coba kualitas lebih rendah (`!download 360 <link>`). Perbarui yt-dlp dengan `bin\yt-dlp.exe -U` (Windows) atau `./bin/yt-dlp -U` (Linux/macOS). Untuk Instagram/YouTube yang butuh login, isi `YTDLP_COOKIES` dengan path `cookies.txt`.
-
-**Video 720p malah turun kualitas / tidak tergabung**
-Pastikan ffmpeg tersedia. Jika `node_modules/ffmpeg-static/ffmpeg.exe` belum ada, jalankan:
-```bash
-node node_modules/ffmpeg-static/install.js
-```
+- **QR tidak muncul / terus reconnect**: pastikan koneksi stabil, cek `LOG_LEVEL=debug`, atau pakai `PAIRING_NUMBER`. Jika perlu reset sesi, hapus folder `session/` lalu jalankan ulang.
+- **Error `Connection Failure` / `405`**: perbarui Baileys dengan `npm install @whiskeysockets/baileys@latest`.
+- **Sharp gagal di Windows**: jalankan `npm rebuild sharp`.
+- **Video 720p tidak tergabung / ffmpeg hilang**: jalankan `node node_modules/ffmpeg-static/install.js`.
+- **`!download` gagal pada link tertentu**: perbarui yt-dlp (`bin\yt-dlp.exe -U` di Windows atau `./bin/yt-dlp -U` di Linux/macOS) atau isi `YTDLP_COOKIES`.
+- **Fitur economy/leaderboard error**: pastikan `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` terisi dan `supabase/schema.sql` sudah dijalankan di Supabase SQL Editor.
 
 ---
 
-## Menjalankan 24 Jam (opsional)
-
-Dengan PM2:
+## Menjalankan 24 Jam (PM2)
 
 ```bash
 npm install -g pm2
@@ -260,9 +283,3 @@ pm2 start src/index.js --name wa-bot
 pm2 logs wa-bot
 pm2 save
 ```
-
-## Catatan Penting
-
-- Ini bukan API resmi WhatsApp. Akun bisa dibanned jika dipakai untuk spam atau perilaku mencurigakan.
-- Jangan commit `.env` dan folder `session/`.
-- Untuk produksi berskala besar, gunakan WhatsApp Cloud API resmi.

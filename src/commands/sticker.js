@@ -62,9 +62,10 @@ export default {
     const type = getContentType(inner)
 
     if (type !== 'imageMessage' && type !== 'videoMessage') {
-      return ctx.reply(
-        `Kirim atau reply gambar/video/GIF dengan *${ctx.prefix}sticker* (video maks 6 detik).`,
+      await ctx.reply(
+        `🎨 Format: kirim/reply gambar, video, atau GIF dengan *${ctx.prefix}sticker* (video maks 6 detik).`,
       )
+      return 'skip-cooldown'
     }
 
     await ctx.react('⏳')

@@ -1,3 +1,4 @@
+import { formatRupiah, rewardMinigame } from '../lib/economy.js'
 import { addScore } from '../lib/leaderboard.js'
 
 const ROUND_TTL_MS = 30_000
@@ -133,7 +134,7 @@ function formatQuestion(round, number, timeoutSec) {
     '',
     `*${round.expression} = ?*`,
     '',
-    `Reply jawaban • *skip* • *stop* (${timeoutSec}d)`,
+    `Jawab angka • *skip* • *stop* (${timeoutSec}d)`,
   ].join('\n')
 }
 
@@ -217,7 +218,7 @@ export default {
     if (/^(skip|stop|berhenti|end)$/i.test(token)) {
       return !stanzaId || !session.pastMessageIds.has(stanzaId)
     }
-    return Boolean(stanzaId && session.current.messageId === stanzaId && parseMathAnswer(token) !== null)
+    return (!stanzaId || session.current.messageId === stanzaId) && parseMathAnswer(token) !== null
   },
   async run(ctx) {
     const input = ctx.argsText.trim()
@@ -260,7 +261,7 @@ export default {
         const { current } = session
         session.advancing = true
         clearTimeout(session.timer)
-        await ctx.reply(`🏳️ Dilewati! Jawaban: *${current.answer}*`).catch(() => {})
+        await ctx.reply(`🏳️ Soal #${session.roundNumber} dilewati! Jawaban: *${current.answer}*`).catch(() => {})
         await sendNextRound(ctx, session)
         return 'skip-cooldown'
       }
@@ -275,10 +276,14 @@ export default {
         const { current } = session
         session.advancing = true
         clearTimeout(session.timer)
-        const total = await addScore(ctx, 'math', current.points)
+        const [total, reward] = await Promise.all([
+          addScore(ctx, 'math', current.points),
+          rewardMinigame(ctx, current.points),
+        ])
+        const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
         await ctx.react('🎉').catch(() => {})
         await ctx
-          .reply(`✅ Benar! *${current.expression} = ${current.answer}* (+${current.points} poin • Total: ${total})`)
+          .reply(`✅ Benar! *${current.expression} = ${current.answer}* (+${current.points} poin${rewardTag} • Total: ${total})`)
           .catch(() => {})
         await sendNextRound(ctx, session)
         return 'skip-cooldown'
@@ -294,6 +299,9 @@ export default {
         level = 'acak'
       } else if (DIFFICULTIES[lower]) {
         level = DIFFICULTIES[lower].key
+      } else if (['skip', 'stop', 'berhenti', 'end'].includes(lower)) {
+        await ctx.reply(`ℹ️ Belum ada sesi Math Blitz aktif. Ketik *${ctx.prefix}math* untuk mulai.`)
+        return 'skip-cooldown'
       } else {
         await ctx.reply(
           `❌ Level *${input}* tidak dikenal. Gunakan *${ctx.prefix}math*, *${ctx.prefix}math mudah*, *${ctx.prefix}math sedang*, atau *${ctx.prefix}math sulit*.`,

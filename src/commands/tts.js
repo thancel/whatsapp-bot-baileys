@@ -66,7 +66,8 @@ export default {
       return 'skip-cooldown'
     }
     if (text.length > MAX_CHARS) {
-      return ctx.reply(`❌ Teks terlalu panjang (maksimal ${MAX_CHARS} karakter).`)
+      await ctx.reply(`❌ Teks terlalu panjang (maksimal ${MAX_CHARS} karakter).`)
+      return 'skip-cooldown'
     }
 
     await ctx.react('⏳')

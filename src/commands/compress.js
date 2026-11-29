@@ -90,19 +90,24 @@ export default {
     const type = getContentType(inner)
 
     if (type !== 'imageMessage' && type !== 'videoMessage') {
-      return ctx.reply(
-        `Kirim atau reply foto/video dengan *${ctx.prefix}compress* (turun 50%) atau *${ctx.prefix}compress 360* (video maks ${MAX_COMPRESS_VIDEO_SECONDS} detik).`,
+      await ctx.reply(
+        `🗜️ Format: kirim/reply foto atau video dengan *${ctx.prefix}compress [resolusi]*\nContoh: *${ctx.prefix}compress* (skala 50%), *${ctx.prefix}compress 360* (video maks ${MAX_COMPRESS_VIDEO_SECONDS} detik).`,
       )
+      return 'skip-cooldown'
     }
 
     const targetPx = parseResolutionArg(ctx.args[0])
     if (Number.isNaN(targetPx)) {
-      return ctx.reply(`❌ Resolusi harus angka antara ${MIN_RES}–${MAX_RES} (contoh: *${ctx.prefix}compress 480*).`)
+      await ctx.reply(`❌ Resolusi harus angka antara ${MIN_RES}–${MAX_RES} (contoh: *${ctx.prefix}compress 480*).`)
+      return 'skip-cooldown'
     }
 
     if (type === 'videoMessage') {
       const errorMsg = validateVideoMeta(inner.videoMessage)
-      if (errorMsg) return ctx.reply(errorMsg)
+      if (errorMsg) {
+        await ctx.reply(errorMsg)
+        return 'skip-cooldown'
+      }
     }
 
     await ctx.react('⏳')
@@ -118,7 +123,7 @@ export default {
       const savedPct = Math.round((1 - out.length / buffer.length) * 100)
       const sizeNote = savedPct >= 0 ? `hemat ${savedPct}%` : `lebih besar ${Math.abs(savedPct)}%`
       const modeNote = targetPx ? `maks ${targetPx}p` : 'skala 50%'
-      const caption = `✅ *Kompres selesai* (${modeNote})\n${formatBytes(buffer.length)} → ${formatBytes(out.length)} (${sizeNote})`
+      const caption = `✅ *KOMPRES SELESAI* (${modeNote})\n📦 ${formatBytes(buffer.length)} → ${formatBytes(out.length)} (${sizeNote})`
 
       if (type === 'imageMessage') {
         await ctx.sock.sendMessage(ctx.chat, { image: out, caption }, { quoted: ctx.msg })

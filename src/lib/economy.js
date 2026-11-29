@@ -2,15 +2,114 @@ import { randomInt } from 'node:crypto'
 import { supabaseFetch } from './leaderboard.js'
 import { jidToNumber } from './utils.js'
 
-export const DAILY_AMOUNT = 25_000
-export const WORK_COOLDOWN_SEC = 7_200
+export const DAILY_MIN = 50_000
+export const DAILY_MAX = 100_000
+export const WORK_COOLDOWN_SEC = 300
+export const FISH_COOLDOWN_SEC = 180
+export const MINIGAME_REWARD_PER_POINT = 1_000
+export const BANK_HOURLY_RATE = 0.015
+export const BANK_MAX_INTEREST_HOURS = 168
+export const BANK_MAX_BALANCE = 1_000_000_000_000
+export const ROB_COOLDOWN_SEC = 600
+export const ROB_TARGET_COOLDOWN_SEC = 1800
+export const ROB_MIN_BALANCE = 10_000
+export const ROB_MAX_STEAL = 150_000
+export const ROB_PADLOCK_FINE = 15_000
+export const BASE_LOAN_LIMIT = 250_000
 const WIB_NOON_OFFSET_MS = 5 * 3_600_000 // 12:00 WIB = 05:00 UTC
 const DAY_MS = 86_400_000
 
 const SUFFIX_MULT = { k: 1_000, rb: 1_000, jt: 1_000_000, m: 1_000_000 }
 
+export const SHOP_ITEMS = [
+  {
+    num: 1,
+    id: 'boost_loan',
+    name: 'Boost Pinjaman +50%',
+    price: 50_000,
+    stackable: true,
+    rodTier: 0,
+    description: 'Naikkan limit pinjaman +50% (1x pakai, otomatis saat pinjam)',
+    aliases: ['boostpinjaman', 'boostpinjam', 'boostloan', 'pinjaman', 'loanboost'],
+  },
+  {
+    num: 2,
+    id: 'boost_luck',
+    name: 'Boost Luck +5%',
+    price: 75_000,
+    stackable: true,
+    rodTier: 0,
+    description: 'Peluang menang !cf jadi 55% (15x pakai)',
+    aliases: ['boostluck', 'luck', 'lucky', 'hoki'],
+  },
+  {
+    num: 3,
+    id: 'rod_1',
+    name: 'Joran Kayu (Tier 1)',
+    price: 50_000,
+    stackable: false,
+    rodTier: 1,
+    description: 'Pancing ikan sungai (Rp4rb - Rp22rb / mancing)',
+    aliases: ['joran1', 'tier1', 'jorankayu', 'kayu', 'rod1'],
+  },
+  {
+    num: 4,
+    id: 'rod_2',
+    name: 'Joran Carbon (Tier 2)',
+    price: 200_000,
+    stackable: false,
+    rodTier: 2,
+    description: 'Pancing ikan laut (Rp12rb - Rp55rb / mancing)',
+    aliases: ['joran2', 'tier2', 'jorancarbon', 'carbon', 'rod2'],
+  },
+  {
+    num: 5,
+    id: 'rod_3',
+    name: 'Joran Sultan (Tier 3)',
+    price: 650_000,
+    stackable: false,
+    rodTier: 3,
+    description: 'Pancing ikan legendaris (Rp30rb - Rp140rb / mancing)',
+    aliases: ['joran3', 'tier3', 'joransultan', 'joranemas', 'sultan', 'emas', 'rod3'],
+  },
+  {
+    num: 6,
+    id: 'padlock',
+    name: 'Gembok Keamanan',
+    price: 40_000,
+    stackable: true,
+    rodTier: 0,
+    description: 'Gagalkan aksi !rob ke saldomu (1x pakai, otomatis aktif)',
+    aliases: ['gembok', 'padlock', 'lock', 'proteksi', 'shield'],
+  },
+]
+
+export function findShopItem(query = '') {
+  const raw = String(query).trim().toLowerCase().replace(/\s+/g, ' ')
+  if (!raw) return null
+  const compact = raw.replace(/\s+/g, '')
+  return (
+    SHOP_ITEMS.find(
+      (item) =>
+        String(item.num) === compact ||
+        item.id === compact ||
+        item.name.toLowerCase() === raw ||
+        item.name.toLowerCase().replace(/\s+/g, '') === compact ||
+        item.aliases.includes(compact),
+    ) || null
+  )
+}
+
 export function formatRupiah(amount) {
   return `Rp${Math.trunc(Number(amount) || 0).toLocaleString('id-ID')}`
+}
+
+export function formatWibTime(isoOrMs) {
+  const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs)
+  if (!Number.isFinite(ms)) return '-'
+  const d = new Date(ms + 7 * 3_600_000)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} WIB`
 }
 
 export function formatDuration(ms) {
@@ -60,6 +159,10 @@ export function parseBet(token = '', balance = 0) {
   return num
 }
 
+export function randomDailyAmount() {
+  return randomInt(50, 101) * 1_000 // Rp50.000 - Rp100.000
+}
+
 export function randomWorkAmount() {
   return randomInt(10, 31) * 500 // Rp5.000 - Rp15.000
 }
@@ -80,21 +183,40 @@ export function economyErrorMessage(error) {
 
 export async function getBalance(ctx, targetJid = null) {
   const playerId = getPlayerId(ctx, targetJid)
-  if (!playerId) return { playerId: '', balance: 0, lastDailyAt: null, lastWorkAt: null }
+  if (!playerId) {
+    return {
+      playerId: '',
+      balance: 0,
+      bankBalance: 0,
+      lastDailyAt: null,
+      lastWorkAt: null,
+      loanPrincipal: 0,
+      loanBoost: 0,
+      luckCharges: 0,
+      padlocks: 0,
+      rodTier: 0,
+    }
+  }
   const rows = await supabaseFetch(
     ctx,
-    `economy?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,balance,last_daily_at,last_work_at`,
+    `economy?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,balance,bank_balance,last_daily_at,last_work_at,loan_principal,loan_boost,luck_charges,padlocks,rod_tier`,
   )
   const row = Array.isArray(rows) ? rows[0] : null
   return {
     playerId,
     balance: Number(row?.balance) || 0,
+    bankBalance: Number(row?.bank_balance) || 0,
     lastDailyAt: row?.last_daily_at || null,
     lastWorkAt: row?.last_work_at || null,
+    loanPrincipal: Number(row?.loan_principal) || 0,
+    loanBoost: Number(row?.loan_boost) || 0,
+    luckCharges: Number(row?.luck_charges) || 0,
+    padlocks: Number(row?.padlocks) || 0,
+    rodTier: Number(row?.rod_tier) || 0,
   }
 }
 
-export async function claimDaily(ctx, amount = DAILY_AMOUNT) {
+export async function claimDaily(ctx, amount = randomDailyAmount()) {
   const playerId = getPlayerId(ctx)
   return supabaseFetch(ctx, 'rpc/claim_economy_daily', {
     method: 'POST',
@@ -162,15 +284,272 @@ export async function transferBalance(ctx, targetJid, amount, { unlimited = fals
 export async function getBalanceRanking(ctx) {
   const rows = await supabaseFetch(
     ctx,
-    'economy?balance=gt.0&order=balance.desc,player_id.asc&select=player_id,jid,name,balance',
+    'economy?or=(balance.gt.0,bank_balance.gt.0)&order=balance.desc,player_id.asc&select=player_id,jid,name,balance,bank_balance',
   )
   return (Array.isArray(rows) ? rows : [])
-    .map((row) => ({
-      id: String(row.player_id || ''),
-      jid: row.jid || '',
-      name: row.name || '',
-      balance: Number(row.balance) || 0,
-    }))
+    .map((row) => {
+      const cashBalance = Number(row.balance) || 0
+      const bankBalance = Number(row.bank_balance) || 0
+      return {
+        id: String(row.player_id || ''),
+        jid: row.jid || '',
+        name: row.name || '',
+        cashBalance,
+        bankBalance,
+        balance: cashBalance + bankBalance,
+      }
+    })
     .filter((entry) => entry.balance > 0)
     .sort((a, b) => b.balance - a.balance || a.id.localeCompare(b.id))
+}
+
+export async function getLoanStatus(ctx, targetJid = null) {
+  const playerId = getPlayerId(ctx, targetJid)
+  const res = await supabaseFetch(ctx, 'rpc/get_economy_loan_status', {
+    method: 'POST',
+    body: JSON.stringify({ p_player_id: playerId }),
+  })
+  return {
+    balance: Number(res?.balance) || 0,
+    loanLimit: Number(res?.loan_limit) || BASE_LOAN_LIMIT,
+    boostedLimit: Number(res?.boosted_limit) || Number(res?.loan_limit) || BASE_LOAN_LIMIT,
+    loanBoost: Number(res?.loan_boost) || 0,
+    loanPrincipal: Number(res?.loan_principal) || 0,
+    interest: Number(res?.interest) || 0,
+    totalDue: Number(res?.total_due) || 0,
+    overdueDays: Number(res?.overdue_days) || 0,
+    loanDueAt: res?.loan_due_at || null,
+  }
+}
+
+export async function takeLoan(ctx, amount) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/take_economy_loan', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_amount: Math.trunc(amount),
+    }),
+  })
+  return {
+    ok: Boolean(res?.ok),
+    reason: res?.reason || '',
+    amount: Number(res?.amount) || 0,
+    balance: Number(res?.balance) || 0,
+    loanLimit: Number(res?.loan_limit) || BASE_LOAN_LIMIT,
+    boostedLimit: Number(res?.boosted_limit) || Number(res?.loan_limit) || BASE_LOAN_LIMIT,
+    loanBoost: Number(res?.loan_boost) || 0,
+    boostUsed: Boolean(res?.boost_used),
+    loanPrincipal: Number(res?.loan_principal) || 0,
+    loanDueAt: res?.loan_due_at || null,
+  }
+}
+
+export async function repayLoan(ctx, amount = null) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/repay_economy_loan', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_amount: amount == null ? null : Math.trunc(amount),
+    }),
+  })
+  return {
+    ok: Boolean(res?.ok),
+    reason: res?.reason || '',
+    paid: Number(res?.paid) || 0,
+    remaining: Number(res?.remaining) || 0,
+    paidOff: Boolean(res?.paid_off),
+    onTime: Boolean(res?.on_time),
+    balance: Number(res?.balance) || 0,
+    loanLimit: Number(res?.loan_limit) || BASE_LOAN_LIMIT,
+    totalDue: Number(res?.total_due) || 0,
+    overdueDays: Number(res?.overdue_days) || 0,
+    loanDueAt: res?.loan_due_at || null,
+  }
+}
+
+export async function buyShopItem(ctx, item, qty = 1) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/buy_economy_item', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_item_id: item.id,
+      p_qty: Math.trunc(qty),
+      p_unit_price: item.price,
+      p_rod_tier: item.rodTier || 0,
+    }),
+  })
+  return {
+    ok: Boolean(res?.ok),
+    reason: res?.reason || '',
+    totalCost: Number(res?.total_cost) || item.price * qty,
+    balance: Number(res?.balance) || 0,
+    loanBoost: Number(res?.loan_boost) || 0,
+    luckCharges: Number(res?.luck_charges) || 0,
+    padlocks: Number(res?.padlocks) || 0,
+    rodTier: Number(res?.rod_tier) || 0,
+  }
+}
+
+export async function startCoinflipBet(ctx, bet) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/start_coinflip_bet', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_bet: Math.trunc(bet),
+    }),
+  })
+  return {
+    ok: Boolean(res?.ok),
+    balance: Number(res?.balance) || 0,
+    boosted: Boolean(res?.boosted),
+    luckCharges: Number(res?.luck_charges) || 0,
+  }
+}
+
+export async function claimFish(ctx, rewardsByTier) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/claim_economy_fish', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_rewards: rewardsByTier,
+      p_cooldown_seconds: FISH_COOLDOWN_SEC,
+    }),
+  })
+  return {
+    ok: Boolean(res?.ok),
+    reason: res?.reason || '',
+    rodTier: Number(res?.rod_tier) || 0,
+    reward: Number(res?.reward) || 0,
+    balance: Number(res?.balance) || 0,
+    nextFishAt: res?.next_fish_at || null,
+  }
+}
+
+export async function rewardMinigame(ctx, points = 1) {
+  const reward = Math.max(0, Math.trunc(Number(points) || 0)) * MINIGAME_REWARD_PER_POINT
+  if (!reward || !getPlayerId(ctx)) return 0
+  try {
+    const res = await adjustBalance(ctx, reward)
+    return res.ok ? reward : 0
+  } catch {
+    return 0
+  }
+}
+
+export async function getBankStatus(ctx, targetJid = null) {
+  const playerId = getPlayerId(ctx, targetJid)
+  const res = await supabaseFetch(ctx, 'rpc/get_economy_bank', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: targetJid ? '' : ctx?.sender || '',
+      p_name: targetJid ? '' : ctx?.msg?.pushName || '',
+    }),
+  })
+  return {
+    balance: Number(res?.balance) || 0,
+    bankBalance: Number(res?.bank_balance) || 0,
+    interestEarned: Number(res?.interest_earned) || 0,
+    hoursApplied: Number(res?.hours_applied) || 0,
+    nextInterestAt: res?.next_interest_at || null,
+  }
+}
+
+export async function depositBank(ctx, amount) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/deposit_economy_bank', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_amount: Math.trunc(amount),
+    }),
+  })
+  return {
+    ok: Boolean(res?.ok),
+    reason: res?.reason || '',
+    amount: Number(res?.amount) || 0,
+    balance: Number(res?.balance) || 0,
+    bankBalance: Number(res?.bank_balance) || 0,
+    interestEarned: Number(res?.interest_earned) || 0,
+    hoursApplied: Number(res?.hours_applied) || 0,
+    nextInterestAt: res?.next_interest_at || null,
+  }
+}
+
+export async function withdrawBank(ctx, amount) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/withdraw_economy_bank', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_amount: Math.trunc(amount),
+    }),
+  })
+  return {
+    ok: Boolean(res?.ok),
+    reason: res?.reason || '',
+    amount: Number(res?.amount) || 0,
+    balance: Number(res?.balance) || 0,
+    bankBalance: Number(res?.bank_balance) || 0,
+    interestEarned: Number(res?.interest_earned) || 0,
+    hoursApplied: Number(res?.hours_applied) || 0,
+    nextInterestAt: res?.next_interest_at || null,
+  }
+}
+
+export async function robPlayer(ctx, targetJid, { success, stealPct } = {}) {
+  const attackerId = getPlayerId(ctx)
+  const targetId = getPlayerId(ctx, targetJid)
+  const willSucceed = typeof success === 'boolean' ? success : randomInt(0, 100) < 45
+  const pct = Number.isFinite(stealPct) ? stealPct : randomInt(15, 31)
+
+  const res = await supabaseFetch(ctx, 'rpc/rob_economy_player', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_attacker_id: attackerId,
+      p_attacker_jid: ctx?.sender || '',
+      p_attacker_name: ctx?.msg?.pushName || '',
+      p_target_id: targetId,
+      p_target_jid: targetJid || '',
+      p_success: willSucceed,
+      p_steal_pct: Math.trunc(pct),
+      p_cooldown_seconds: ROB_COOLDOWN_SEC,
+      p_target_cooldown_seconds: ROB_TARGET_COOLDOWN_SEC,
+      p_min_balance: ROB_MIN_BALANCE,
+      p_max_steal: ROB_MAX_STEAL,
+      p_padlock_fine: ROB_PADLOCK_FINE,
+    }),
+  })
+
+  return {
+    ok: Boolean(res?.ok),
+    reason: res?.reason || '',
+    robbed: Boolean(res?.robbed),
+    amount: Number(res?.amount) || 0,
+    fine: Number(res?.fine) || 0,
+    attackerBalance: Number(res?.attacker_balance) || 0,
+    targetBalance: Number(res?.target_balance) || 0,
+    padlocks: Number(res?.padlocks) || 0,
+    nextRobAt: res?.next_rob_at || null,
+    nextRobbedAt: res?.next_robbed_at || null,
+  }
 }

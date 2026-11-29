@@ -1,9 +1,19 @@
+# Dependencies & environment
 node_modules/
+.env
+.env.*
+!.env.example
+
+# Bot runtime & credentials
 session/
 data/
-.env
-qr.png
 bin/
+qr.png
+cookies.txt
+tmp/
+*.tmp
 *.log
+
+# OS
 .DS_Store
 Thumbs.db

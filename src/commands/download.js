@@ -31,7 +31,7 @@ const AUDIO_MIMETYPES = {
 
 function usage(prefix) {
   return [
-    '*DOWNLOADER* 🎬',
+    '🎬 *DOWNLOADER*',
     '',
     `• *${prefix}download <link>* — video 360p (default)`,
     `• *${prefix}download 720 <link>* — video 720p`,
@@ -188,7 +188,8 @@ export default {
     }
 
     if (!url) {
-      return ctx.reply(usage(ctx.prefix))
+      await ctx.reply(usage(ctx.prefix))
+      return 'skip-cooldown'
     }
 
     const react = (emoji) => ctx.react(emoji).catch(() => {})
@@ -214,7 +215,7 @@ export default {
         await updateStatus(
           ctx,
           status,
-          ['✅ Berhasil diunduh.', `🎵 ${result.title}`, `🎚️ ${formatBytes(buffer.length)}`].join(
+          ['✅ *BERHASIL DIUNDUH*', `🎵 ${result.title}`, `🎚️ ${formatBytes(buffer.length)}`].join(
             '\n',
           ),
         )
@@ -224,10 +225,10 @@ export default {
 
         await ctx.sock.sendMessage(
           ctx.chat,
-          { image: jpeg, caption: '🖼️ Gambar berhasil diunduh.' },
+          { image: jpeg, caption: '🖼️ *Gambar berhasil diunduh.*' },
           { quoted: ctx.msg },
         )
-        await updateStatus(ctx, status, '✅ Berhasil diunduh.\n🖼️ Gambar')
+        await updateStatus(ctx, status, '✅ *BERHASIL DIUNDUH*\n🖼️ Gambar')
       } else {
         let result = await downloadVideo(url, quality, ctx.logger)
         dir = result.dir
@@ -241,7 +242,7 @@ export default {
             { image: jpeg, caption: `🖼️ ${result.title}` },
             { quoted: ctx.msg },
           )
-          await updateStatus(ctx, status, `✅ Berhasil diunduh.\n🖼️ ${result.title}`)
+          await updateStatus(ctx, status, `✅ *BERHASIL DIUNDUH*\n🖼️ ${result.title}`)
         } else if (AUDIO_EXTS.has(result.ext)) {
           const buffer = await fs.readFile(result.filePath)
 
@@ -249,7 +250,7 @@ export default {
           await updateStatus(
             ctx,
             status,
-            ['✅ Berhasil diunduh.', `🎵 ${result.title}`, `🎚️ ${formatBytes(buffer.length)}`].join(
+            ['✅ *BERHASIL DIUNDUH*', `🎵 ${result.title}`, `🎚️ ${formatBytes(buffer.length)}`].join(
               '\n',
             ),
           )
@@ -262,7 +263,7 @@ export default {
             ctx,
             status,
             [
-              '✅ Berhasil diunduh.',
+              '✅ *BERHASIL DIUNDUH*',
               `🎬 ${result.title}`,
               `📺 ${quality}p • ${formatBytes(buffer.length)}`,
             ].join('\n'),

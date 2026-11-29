@@ -42,7 +42,7 @@ function savePending(stanzaId, chat, items) {
 
 function usage(prefix) {
   return [
-    '*MUSIC* 🎵',
+    '🎵 *MUSIC*',
     '',
     `• *${prefix}music <judul lagu>* — tampilkan 5 pilihan lagu`,
     `• *${prefix}music <artis> - <judul>* — langsung unduh tanpa list`,
@@ -123,7 +123,10 @@ export default {
   },
   async run(ctx) {
     const input = ctx.argsText.trim()
-    if (!input) return ctx.reply(usage(ctx.prefix))
+    if (!input) {
+      await ctx.reply(usage(ctx.prefix))
+      return 'skip-cooldown'
+    }
 
     const react = (emoji) => ctx.react(emoji).catch(() => {})
 
@@ -147,7 +150,8 @@ export default {
       } catch (error) {
         ctx.logger.warn({ err: error, url: input }, 'Gagal membaca metadata Spotify')
         await react('❌')
-        return ctx.reply(`❌ ${error.message}`)
+        await ctx.reply(`❌ ${error.message}`)
+        return 'skip-cooldown'
       }
     } else if (!isHttpUrl(input) && !hasExplicitArtistTitle(input)) {
       await react('⏳')
@@ -170,7 +174,7 @@ export default {
           .join('\n')
 
         const text = [
-          `🎵 *Hasil pencarian:* ${input}`,
+          `🎵 *HASIL PENCARIAN:* ${input}`,
           '',
           list,
           '',
@@ -194,7 +198,8 @@ export default {
 
     if (!target) {
       await react('❌')
-      return ctx.reply(usage(ctx.prefix))
+      await ctx.reply(usage(ctx.prefix))
+      return 'skip-cooldown'
     }
 
     const status = await ctx
@@ -248,7 +253,7 @@ export default {
       }
 
       const info = [
-        '✅ Berhasil diunduh.',
+        '✅ *BERHASIL DIUNDUH*',
         `🎵 *${title}*`,
         artist ? `👤 ${artist}` : null,
         `🎚️ MP3 ${result.bitrate} kbps${duration ? ` • ⏱️ ${duration}` : ''} • ${formatBytes(buffer.length)}`,

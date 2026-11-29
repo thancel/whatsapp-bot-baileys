@@ -1,5 +1,5 @@
 import { addScore } from '../lib/leaderboard.js'
-import { adjustBalance, economyErrorMessage, formatRupiah, getBalance, isBetToken, parseBet } from '../lib/economy.js'
+import { adjustBalance, economyErrorMessage, formatRupiah, getBalance, isBetToken, parseBet, rewardMinigame } from '../lib/economy.js'
 import { editMessage } from '../lib/utils.js'
 
 const HAND_TTL_MS = 120_000
@@ -94,7 +94,7 @@ function renderHand(hand, prefix, { reveal = false, footer = '' } = {}) {
     `🎩 Dealer : ${dText}`,
     `🧑 Kamu   : ${formatCards(hand.player)}  *(${pTotal})*`,
     '',
-    footer || `Reply *hit* / *stand* • *stop*`,
+    footer || `Ketik *hit* / *stand* • *stop*`,
   ].join('\n')
 }
 
@@ -117,20 +117,28 @@ async function resolveStand(ctx, key, hand) {
 
   let footer
   if (dTotal > 21) {
-    const total = await addScore(ctx, 'blackjack')
+    const [total, reward] = await Promise.all([
+      addScore(ctx, 'blackjack'),
+      hand.bet === 0 ? rewardMinigame(ctx, 1) : Promise.resolve(0),
+    ])
     if (hand.bet > 0) {
       const res = await hand.adjust(ctx, hand.bet * 2)
       footer = `🎉 Dealer *BUST* (${dTotal})! Kamu menang! (+${formatRupiah(hand.bet)} • +1 poin • Saldo: ${formatRupiah(res.balance)})`
     } else {
-      footer = `🎉 Dealer *BUST* (${dTotal})! Kamu menang! (+1 poin • Total: ${total})`
+      const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
+      footer = `🎉 Dealer *BUST* (${dTotal})! Kamu menang! (+1 poin${rewardTag} • Total: ${total})`
     }
   } else if (pTotal > dTotal) {
-    const total = await addScore(ctx, 'blackjack')
+    const [total, reward] = await Promise.all([
+      addScore(ctx, 'blackjack'),
+      hand.bet === 0 ? rewardMinigame(ctx, 1) : Promise.resolve(0),
+    ])
     if (hand.bet > 0) {
       const res = await hand.adjust(ctx, hand.bet * 2)
       footer = `🎉 Kamu menang! (${pTotal} vs ${dTotal}) (+${formatRupiah(hand.bet)} • +1 poin • Saldo: ${formatRupiah(res.balance)})`
     } else {
-      footer = `🎉 Kamu menang! (${pTotal} vs ${dTotal}) (+1 poin • Total: ${total})`
+      const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
+      footer = `🎉 Kamu menang! (${pTotal} vs ${dTotal}) (+1 poin${rewardTag} • Total: ${total})`
     }
   } else if (pTotal < dTotal) {
     footer = `😔 Kamu kalah! (${pTotal} vs ${dTotal})${hand.bet > 0 ? ` (-${formatRupiah(hand.bet)})` : ''}`
@@ -195,13 +203,17 @@ export async function startBlackjackHand(ctx, options = {}) {
           footer = '🤝 Seri! Sama-sama Blackjack (21)!'
         }
       } else {
-        const total = await addScore(ctx, 'blackjack')
+        const [total, reward] = await Promise.all([
+          addScore(ctx, 'blackjack'),
+          bet === 0 ? rewardMinigame(ctx, 1) : Promise.resolve(0),
+        ])
         if (bet > 0) {
           const payout = Math.floor(bet * 2.5)
           const res = await adjust(ctx, payout)
           footer = `🃏 *BLACKJACK!* Kamu menang! (+${formatRupiah(payout - bet)} • +1 poin • Saldo: ${formatRupiah(res.balance)})`
         } else {
-          footer = `🃏 *BLACKJACK!* Kamu menang! (+1 poin • Total: ${total})`
+          const rewardTag = reward > 0 ? ` • +${formatRupiah(reward)}` : ''
+          footer = `🃏 *BLACKJACK!* Kamu menang! (+1 poin${rewardTag} • Total: ${total})`
         }
       }
       await ctx.reply(renderHand(hand, ctx.prefix, { reveal: true, footer }))
@@ -241,9 +253,13 @@ export default {
       }
       return [...activeHands.values()].some((h) => h.chat === chat && !h.busy && (!stanzaId || h.messageId === stanzaId))
     }
-    if (!stanzaId || !/^(hit|h|stand|s)$/i.test(token)) return false
+    if (!/^(hit|h|stand|s)$/i.test(token)) return false
+    if (senderId) {
+      const hand = activeHands.get(`${chat}:${senderId}`)
+      return Boolean(hand && !hand.busy && (!stanzaId || hand.messageId === stanzaId))
+    }
     for (const hand of activeHands.values()) {
-      if (hand.chat === chat && !hand.busy && hand.messageId === stanzaId) return true
+      if (hand.chat === chat && !hand.busy && (!stanzaId || hand.messageId === stanzaId)) return true
     }
     return false
   },
@@ -330,7 +346,7 @@ export default {
     let bet = 0
     if (action) {
       if (!isBetToken(action)) {
-        await ctx.reply(`Belum ada ronde aktif. Ketik *${ctx.prefix}bj* atau *${ctx.prefix}bj <taruhan>* untuk mulai main.`)
+        await ctx.reply(`ℹ️ Belum ada ronde Blackjack aktif. Ketik *${ctx.prefix}bj* atau *${ctx.prefix}bj <taruhan>* untuk mulai.`)
         return 'skip-cooldown'
       }
       try {

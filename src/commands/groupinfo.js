@@ -19,16 +19,22 @@ export default {
 
     const description = (meta.desc || '-').slice(0, 300)
 
+    const adminList = admins.length
+      ? ['', '*Daftar Admin:*', ...admins.map((p) => `• @${jidToNumber(p.id)}`)]
+      : []
+
     const text = [
-      `*${meta.subject}*`,
+      '👥 *INFO GRUP*',
       '',
+      `📛 Nama    : *${meta.subject}*`,
       `🆔 ID      : ${meta.id}`,
-      `👥 Anggota : ${meta.participants.length}`,
-      `👑 Admin   : ${admins.length}`,
+      `👥 Anggota : *${meta.participants.length}*`,
+      `👑 Admin   : *${admins.length}*`,
       `📅 Dibuat  : ${created}`,
       '',
       '*Deskripsi:*',
       description,
+      ...adminList,
     ].join('\n')
 
     await ctx.sock.sendMessage(
@@ -36,14 +42,5 @@ export default {
       { text, mentions: admins.map((p) => p.id) },
       { quoted: ctx.msg },
     )
-
-    if (admins.length) {
-      const list = admins.map((p) => `• @${jidToNumber(p.id)}`).join('\n')
-      await ctx.sock.sendMessage(
-        ctx.chat,
-        { text: `*Daftar admin:*\n${list}`, mentions: admins.map((p) => p.id) },
-        { quoted: ctx.msg },
-      )
-    }
   },
 }

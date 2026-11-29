@@ -73,18 +73,26 @@ export default {
   async run(ctx) {
     const text = (ctx.argsText || getText(ctx.quoted?.message)).trim()
     if (!text) {
-      return ctx.reply(`Contoh: *${ctx.prefix}brat halo semua* (atau reply pesan teks).`)
+      await ctx.reply(
+        `🎨 Format: *${ctx.prefix}brat <teks>* (atau reply pesan teks).\nContoh: *${ctx.prefix}brat halo semua*`,
+      )
+      return 'skip-cooldown'
     }
     if (text.length > 200) {
-      return ctx.reply('❌ Teks terlalu panjang (maksimal 200 karakter).')
+      await ctx.reply('❌ Teks terlalu panjang (maksimal 200 karakter).')
+      return 'skip-cooldown'
     }
+
+    await ctx.react?.('⏳').catch(() => {})
 
     try {
       const svg = renderBratSvg(text)
       const webp = await sharp(Buffer.from(svg)).blur(0.7).webp({ quality: 85 }).toBuffer()
       await ctx.sock.sendMessage(ctx.chat, { sticker: webp }, { quoted: ctx.msg })
+      await ctx.react?.('✅').catch(() => {})
     } catch (error) {
       ctx.logger.error({ err: error }, 'Gagal membuat sticker brat')
+      await ctx.react?.('❌').catch(() => {})
       await ctx.reply('❌ Gagal membuat sticker teks.')
     }
   },
