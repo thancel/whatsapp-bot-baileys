@@ -29,7 +29,8 @@ export const SHOP_ITEMS = [
     price: 50_000,
     stackable: true,
     rodTier: 0,
-    description: 'Naikkan limit pinjaman +50% (1x pakai, otomatis saat pinjam)',
+    autoUse: false,
+    description: 'Naikkan limit pinjaman +50% (aktifkan dulu: !use boost_loan, lalu !loan)',
     aliases: ['boostpinjaman', 'boostpinjam', 'boostloan', 'pinjaman', 'loanboost'],
   },
   {
@@ -39,7 +40,8 @@ export const SHOP_ITEMS = [
     price: 75_000,
     stackable: true,
     rodTier: 0,
-    description: 'Peluang menang !cf jadi 55% (15x pakai)',
+    autoUse: false,
+    description: 'Peluang menang !cf jadi 55% (aktifkan dulu: !use luck, lalu !cf)',
     aliases: ['boostluck', 'luck', 'lucky', 'hoki'],
   },
   {
@@ -49,7 +51,8 @@ export const SHOP_ITEMS = [
     price: 50_000,
     stackable: false,
     rodTier: 1,
-    description: 'Pancing ikan sungai (Rp4rb - Rp22rb / mancing)',
+    autoUse: true,
+    description: 'Pancing ikan sungai (Rp4rb - Rp22rb / mancing, otomatis aktif)',
     aliases: ['joran1', 'tier1', 'jorankayu', 'kayu', 'rod1'],
   },
   {
@@ -59,7 +62,8 @@ export const SHOP_ITEMS = [
     price: 200_000,
     stackable: false,
     rodTier: 2,
-    description: 'Pancing ikan laut (Rp12rb - Rp55rb / mancing)',
+    autoUse: true,
+    description: 'Pancing ikan laut (Rp12rb - Rp55rb / mancing, otomatis aktif)',
     aliases: ['joran2', 'tier2', 'jorancarbon', 'carbon', 'rod2'],
   },
   {
@@ -69,7 +73,8 @@ export const SHOP_ITEMS = [
     price: 650_000,
     stackable: false,
     rodTier: 3,
-    description: 'Pancing ikan legendaris (Rp30rb - Rp140rb / mancing)',
+    autoUse: true,
+    description: 'Pancing ikan legendaris (Rp30rb - Rp140rb / mancing, otomatis aktif)',
     aliases: ['joran3', 'tier3', 'joransultan', 'joranemas', 'sultan', 'emas', 'rod3'],
   },
   {
@@ -79,6 +84,7 @@ export const SHOP_ITEMS = [
     price: 40_000,
     stackable: true,
     rodTier: 0,
+    autoUse: true,
     description: 'Gagalkan aksi !rob ke saldomu (1x pakai, otomatis aktif)',
     aliases: ['gembok', 'padlock', 'lock', 'proteksi', 'shield'],
   },
@@ -205,7 +211,7 @@ export async function getBalance(ctx, targetJid = null) {
   }
   const rows = await supabaseFetch(
     ctx,
-    `economy?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,balance,bank_balance,last_daily_at,last_work_at,loan_principal,loan_boost,luck_charges,padlocks,rod_tier`,
+    `economy?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,balance,bank_balance,last_daily_at,last_work_at,loan_principal,loan_boost,loan_boost_active,luck_charges,luck_active,padlocks,rod_tier`,
   )
   const row = Array.isArray(rows) ? rows[0] : null
   return {
@@ -217,6 +223,8 @@ export async function getBalance(ctx, targetJid = null) {
     loanPrincipal: Number(row?.loan_principal) || 0,
     loanBoost: Number(row?.loan_boost) || 0,
     luckCharges: Number(row?.luck_charges) || 0,
+    luckActive: Boolean(row?.luck_active),
+    loanBoostActive: Boolean(row?.loan_boost_active),
     padlocks: Number(row?.padlocks) || 0,
     rodTier: Number(row?.rod_tier) || 0,
   }
@@ -320,6 +328,7 @@ export async function getLoanStatus(ctx, targetJid = null) {
     loanLimit: Number(res?.loan_limit) || BASE_LOAN_LIMIT,
     boostedLimit: Number(res?.boosted_limit) || Number(res?.loan_limit) || BASE_LOAN_LIMIT,
     loanBoost: Number(res?.loan_boost) || 0,
+    loanBoostActive: Boolean(res?.loan_boost_active),
     loanPrincipal: Number(res?.loan_principal) || 0,
     interest: Number(res?.interest) || 0,
     totalDue: Number(res?.total_due) || 0,
@@ -402,6 +411,28 @@ export async function buyShopItem(ctx, item, qty = 1) {
     luckCharges: Number(res?.luck_charges) || 0,
     padlocks: Number(res?.padlocks) || 0,
     rodTier: Number(res?.rod_tier) || 0,
+  }
+}
+
+export async function useItem(ctx, itemId) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/use_economy_item', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_item_id: itemId,
+    }),
+  })
+  return {
+    ok: Boolean(res?.ok),
+    reason: res?.reason || '',
+    itemId: res?.item_id || itemId,
+    luckCharges: Number(res?.luck_charges) ?? null,
+    luckActive: Boolean(res?.luck_active),
+    loanBoost: Number(res?.loan_boost) ?? null,
+    loanBoostActive: Boolean(res?.loan_boost_active),
   }
 }
 

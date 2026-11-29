@@ -152,7 +152,7 @@ node test/handler.test.js
 | `!coinflip` | `!cf` | Taruhan lempar koin `head`/`tail` (`!cf 10k head`) |
 | `!slot` | `!slots` | Mesin slot Rupiah (3💎 = 12x, 3🔔 = 8x, 3 buah = 5x, 2 sama = 1.4x) |
 | `!dice` | `!dadu` | Lempar dadu (`1–6` = 5x, `besar`/`kecil`/`genap`/`ganjil` = 2x) |
-| `!leaderboard` | `!lb`, `!skor`, `!top`, `!rank` | Papan peringkat skor & saldo (`!top point`, `!top bal`, `!top trivia`) |
+| `!top` | — | Papan peringkat (`!top bal`/`cash`/`balance` & `!top point`) |
 
 ### Ekonomi & Bank
 

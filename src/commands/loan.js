@@ -28,7 +28,7 @@ export default {
           '🏦 *STATUS PINJAMAN*',
           '',
           `💵 Saldo       : *${formatRupiah(st.balance)}*`,
-          `📈 Limit Max   : *${formatRupiah(st.loanLimit)}*${st.loanBoost > 0 ? ` (⚡ Boost +50% → *${formatRupiah(st.boostedLimit)}*, ${st.loanBoost}x)` : ''}`,
+          `📈 Limit Max   : *${formatRupiah(st.loanLimit)}*${st.loanBoost > 0 ? ` (📦 Stok Boost: ${st.loanBoost}x${st.loanBoostActive ? ' • ⚡ *AKTIF*' : ` → ketik *${ctx.prefix}use boost_loan*`})` : ''}`,
         ]
 
         if (st.loanPrincipal > 0) {
@@ -123,7 +123,11 @@ export default {
           )
           return 'skip-cooldown'
         }
-        amount = st.loanBoost > 0 ? st.boostedLimit : st.loanLimit
+        if (st.loanBoostActive) {
+          amount = st.boostedLimit
+        } else {
+          amount = st.loanLimit
+        }
       } else if (isBetToken(sub) && !['half', '50%', 'allin'].includes(sub)) {
         amount = parseBet(sub)
       } else {

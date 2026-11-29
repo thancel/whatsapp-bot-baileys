@@ -89,7 +89,9 @@ alter table public.economy
   add column if not exists bank_interest_at timestamptz,
   add column if not exists padlocks integer not null default 0,
   add column if not exists last_rob_at timestamptz,
-  add column if not exists last_robbed_at timestamptz;
+  add column if not exists last_robbed_at timestamptz,
+  add column if not exists luck_active boolean not null default false,
+  add column if not exists loan_boost_active boolean not null default false;
 
 create or replace function public.claim_economy_daily(
   p_player_id text,
@@ -367,8 +369,9 @@ begin
   return jsonb_build_object(
     'balance', v_row.balance,
     'loan_limit', v_row.loan_limit,
-    'boosted_limit', case when coalesce(v_row.loan_boost, 0) > 0 then floor(v_row.loan_limit * 1.5)::bigint else v_row.loan_limit end,
+    'boosted_limit', case when coalesce(v_row.loan_boost_active, false) then floor(v_row.loan_limit * 1.5)::bigint else v_row.loan_limit end,
     'loan_boost', coalesce(v_row.loan_boost, 0),
+    'loan_boost_active', coalesce(v_row.loan_boost_active, false),
     'loan_principal', v_row.loan_principal,
     'interest', v_interest,
     'total_due', v_row.loan_principal + v_interest,
@@ -420,7 +423,7 @@ begin
 
   v_max_allowed := v_row.loan_limit;
   if p_amount > v_row.loan_limit then
-    if coalesce(v_row.loan_boost, 0) > 0 then
+    if coalesce(v_row.loan_boost_active, false) then
       v_max_allowed := floor(v_row.loan_limit * 1.5)::bigint;
       if p_amount <= v_max_allowed then
         v_boost_used := true;
@@ -433,7 +436,8 @@ begin
         'reason', 'EXCEEDS_LIMIT',
         'loan_limit', v_row.loan_limit,
         'boosted_limit', v_max_allowed,
-        'loan_boost', coalesce(v_row.loan_boost, 0)
+        'loan_boost', coalesce(v_row.loan_boost, 0),
+        'loan_boost_active', coalesce(v_row.loan_boost_active, false)
       );
     end if;
   end if;
@@ -446,7 +450,7 @@ begin
     loan_principal = p_amount,
     loan_due_at = v_due,
     loan_interest_days = 0,
-    loan_boost = case when v_boost_used then greatest(0, coalesce(v_row.loan_boost, 0) - 1) else coalesce(v_row.loan_boost, 0) end,
+    loan_boost_active = case when v_boost_used then false else coalesce(v_row.loan_boost_active, false) end,
     updated_at = v_now
   where player_id = p_player_id
   returning * into v_row;
@@ -457,6 +461,7 @@ begin
     'balance', v_row.balance,
     'loan_limit', v_row.loan_limit,
     'loan_boost', v_row.loan_boost,
+    'loan_boost_active', v_row.loan_boost_active,
     'boost_used', v_boost_used,
     'loan_due_at', v_row.loan_due_at
   );
@@ -700,14 +705,14 @@ begin
     return jsonb_build_object('ok', false, 'balance', v_row.balance);
   end if;
 
-  v_boosted := coalesce(v_row.luck_charges, 0) > 0;
+  v_boosted := coalesce(v_row.luck_active, false);
 
   update public.economy
   set
     jid = coalesce(nullif(p_jid, ''), economy.jid),
     name = coalesce(nullif(p_name, ''), economy.name),
     balance = v_row.balance - p_bet,
-    luck_charges = case when v_boosted then v_row.luck_charges - 1 else coalesce(v_row.luck_charges, 0) end,
+    luck_active = false,
     updated_at = now()
   where player_id = p_player_id
   returning * into v_row;
@@ -716,8 +721,84 @@ begin
     'ok', true,
     'balance', v_row.balance,
     'boosted', v_boosted,
-    'luck_charges', v_row.luck_charges
+    'luck_charges', v_row.luck_charges,
+    'luck_active', v_row.luck_active
   );
+end;
+$$;
+
+create or replace function public.use_economy_item(
+  p_player_id text,
+  p_jid text default '',
+  p_name text default '',
+  p_item_id text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.economy%rowtype;
+begin
+  insert into public.economy (player_id, jid, name)
+  values (p_player_id, coalesce(p_jid, ''), coalesce(p_name, ''))
+  on conflict (player_id) do nothing;
+
+  select * into v_row
+  from public.economy
+  where player_id = p_player_id
+  for update;
+
+  if p_item_id = 'boost_luck' then
+    if coalesce(v_row.luck_charges, 0) <= 0 then
+      return jsonb_build_object('ok', false, 'reason', 'NO_STOCK', 'luck_charges', 0);
+    end if;
+    if coalesce(v_row.luck_active, false) then
+      return jsonb_build_object('ok', false, 'reason', 'ALREADY_ACTIVE', 'luck_charges', v_row.luck_charges);
+    end if;
+    update public.economy
+    set
+      jid = coalesce(nullif(p_jid, ''), economy.jid),
+      name = coalesce(nullif(p_name, ''), economy.name),
+      luck_charges = v_row.luck_charges - 1,
+      luck_active = true,
+      updated_at = now()
+    where player_id = p_player_id
+    returning * into v_row;
+    return jsonb_build_object(
+      'ok', true,
+      'item_id', 'boost_luck',
+      'luck_charges', v_row.luck_charges,
+      'luck_active', true
+    );
+  end if;
+
+  if p_item_id = 'boost_loan' then
+    if coalesce(v_row.loan_boost, 0) <= 0 then
+      return jsonb_build_object('ok', false, 'reason', 'NO_STOCK', 'loan_boost', 0);
+    end if;
+    if coalesce(v_row.loan_boost_active, false) then
+      return jsonb_build_object('ok', false, 'reason', 'ALREADY_ACTIVE', 'loan_boost', v_row.loan_boost);
+    end if;
+    update public.economy
+    set
+      jid = coalesce(nullif(p_jid, ''), economy.jid),
+      name = coalesce(nullif(p_name, ''), economy.name),
+      loan_boost = v_row.loan_boost - 1,
+      loan_boost_active = true,
+      updated_at = now()
+    where player_id = p_player_id
+    returning * into v_row;
+    return jsonb_build_object(
+      'ok', true,
+      'item_id', 'boost_loan',
+      'loan_boost', v_row.loan_boost,
+      'loan_boost_active', true
+    );
+  end if;
+
+  return jsonb_build_object('ok', false, 'reason', 'NOT_USABLE');
 end;
 $$;
 
