@@ -162,6 +162,7 @@ node test/handler.test.js
 | `!balance` | `!bal`, `!cash` | Cek saldo tunai, bank, hutang, dan item |
 | `!profile` | `!profil`, `!me`, `!stat`, `!stats` | Profil lengkap saldo, bank, inventaris, pinjaman & skor |
 | `!daily` | `!claim` | Klaim harian Rp50rb–Rp100rb + bonus streak hingga +100% (reset jam 12:00 WIB) |
+| `!quest` | `!misi`, `!quests` | Misi harian: kerja 1x, mancing 2x, menang 3x game → Rp75.000 |
 | `!work` | `!kerja` | Kerja berhadiah Rupiah (cooldown 10 menit) |
 | `!fish` | `!mancing`, `!fishing`, `!pancing` | Mancing ikan sesuai tier joran (cooldown 3 menit) |
 | `!bank` | `!brankas`, `!tabungan` | Cek brankas bank (**+0.4%/jam** & aman dari `!rob`) |

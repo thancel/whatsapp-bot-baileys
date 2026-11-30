@@ -6,6 +6,7 @@ node_modules/
 
 # Bot runtime & credentials
 session/
+sessions/
 data/
 bin/
 qr.png
@@ -13,7 +14,11 @@ cookies.txt
 tmp/
 *.tmp
 *.log
+npm-debug.log*
+test_*.txt
 
-# OS
+# IDE & OS
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
