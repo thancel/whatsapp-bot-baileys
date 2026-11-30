@@ -4,18 +4,25 @@ import { findParticipant, jidToNumber } from './utils.js'
 
 export const DAILY_MIN = 50_000
 export const DAILY_MAX = 100_000
-export const WORK_COOLDOWN_SEC = 300
+export const WORK_COOLDOWN_SEC = 600
 export const FISH_COOLDOWN_SEC = 180
 export const MINIGAME_REWARD_PER_POINT = 1_000
-export const BANK_HOURLY_RATE = 0.015
+export const BANK_HOURLY_RATE = 0.004
 export const BANK_MAX_INTEREST_HOURS = 168
 export const BANK_MAX_BALANCE = 1_000_000_000_000
+export const QUEST_TARGETS = { work: 1, fish: 2, game: 3 }
+export const QUEST_REWARD = 75_000
 export const ROB_COOLDOWN_SEC = 600
 export const ROB_TARGET_COOLDOWN_SEC = 1800
 export const ROB_MIN_BALANCE = 10_000
 export const ROB_MAX_STEAL = 150_000
 export const ROB_PADLOCK_FINE = 15_000
 export const BASE_LOAN_LIMIT = 250_000
+export const LOAN_BOOST_MULT = 1.89
+export const LUCK_WIN_PCT = 54.6
+export const LUCK_USES_PER_USE = 8
+export const PAYOUT_BOOST_PCT = 5.9
+export const PAYOUT_BOOST_USES = 8
 const WIB_NOON_OFFSET_MS = 5 * 3_600_000 // 12:00 WIB = 05:00 UTC
 const DAY_MS = 86_400_000
 
@@ -25,30 +32,41 @@ export const SHOP_ITEMS = [
   {
     num: 1,
     id: 'boost_loan',
-    name: 'Boost Pinjaman +50%',
-    price: 50_000,
+    name: 'Boost Pinjaman +89%',
+    price: 250_000,
     stackable: true,
     rodTier: 0,
     autoUse: false,
-    description: 'Naikkan limit pinjaman +50% (aktifkan dulu: !use boost_loan, lalu !loan)',
-    aliases: ['boostpinjaman', 'boostpinjam', 'boostloan', 'pinjaman', 'loanboost'],
+    description: 'Naikkan limit pinjaman +89% untuk 1x pinjaman (aktifkan dulu: !use loan, lalu !loan)',
+    aliases: ['boostpinjaman', 'boostpinjam', 'boostloan', 'pinjaman', 'loanboost', 'loan'],
   },
   {
     num: 2,
     id: 'boost_luck',
-    name: 'Boost Luck +5%',
-    price: 75_000,
+    name: 'Boost Luck +4.6%',
+    price: 100_000,
     stackable: true,
     rodTier: 0,
     autoUse: false,
-    description: 'Peluang menang !cf jadi 55% (aktifkan dulu: !use luck, lalu !cf)',
+    description: 'Peluang menang !cf jadi 54.6%. Tiap !use luck = +8x main, bisa ditumpuk',
     aliases: ['boostluck', 'luck', 'lucky', 'hoki'],
   },
   {
     num: 3,
+    id: 'boost_payout',
+    name: 'Payout Boost +5.9%',
+    price: 100_000,
+    stackable: true,
+    rodTier: 0,
+    autoUse: false,
+    description: 'Semua income (daily/work/fish) +5.9%. Tiap !use payout = +8x klaim, bisa ditumpuk',
+    aliases: ['payoutboost', 'payout', 'boostpayout', 'incomeboost', 'boostincome'],
+  },
+  {
+    num: 4,
     id: 'rod_1',
     name: 'Joran Kayu (Tier 1)',
-    price: 50_000,
+    price: 37_500,
     stackable: false,
     rodTier: 1,
     autoUse: true,
@@ -56,10 +74,10 @@ export const SHOP_ITEMS = [
     aliases: ['joran1', 'tier1', 'jorankayu', 'kayu', 'rod1'],
   },
   {
-    num: 4,
+    num: 5,
     id: 'rod_2',
     name: 'Joran Carbon (Tier 2)',
-    price: 200_000,
+    price: 150_000,
     stackable: false,
     rodTier: 2,
     autoUse: true,
@@ -67,21 +85,21 @@ export const SHOP_ITEMS = [
     aliases: ['joran2', 'tier2', 'jorancarbon', 'carbon', 'rod2'],
   },
   {
-    num: 5,
+    num: 6,
     id: 'rod_3',
     name: 'Joran Sultan (Tier 3)',
-    price: 650_000,
+    price: 487_500,
     stackable: false,
     rodTier: 3,
     autoUse: true,
-    description: 'Pancing ikan legendaris (Rp30rb - Rp140rb / mancing, otomatis aktif)',
+    description: 'Pancing ikan legendaris (Rp30rb - Rp90rb / mancing, otomatis aktif)',
     aliases: ['joran3', 'tier3', 'joransultan', 'joranemas', 'sultan', 'emas', 'rod3'],
   },
   {
-    num: 6,
+    num: 7,
     id: 'padlock',
     name: 'Gembok Keamanan',
-    price: 40_000,
+    price: 55_000,
     stackable: true,
     rodTier: 0,
     autoUse: true,
@@ -205,25 +223,33 @@ export async function getBalance(ctx, targetJid = null) {
       loanPrincipal: 0,
       loanBoost: 0,
       luckCharges: 0,
+      luckActiveUses: 0,
+      payoutBoost: 0,
+      payoutBoostUses: 0,
       padlocks: 0,
       rodTier: 0,
     }
   }
   const rows = await supabaseFetch(
     ctx,
-    `economy?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,balance,bank_balance,last_daily_at,last_work_at,loan_principal,loan_boost,loan_boost_active,luck_charges,luck_active,padlocks,rod_tier`,
+    `economy?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,balance,bank_balance,daily_streak,last_daily_at,last_work_at,loan_limit,loan_principal,loan_boost,loan_boost_active,luck_charges,luck_active,luck_active_uses,payout_boost,payout_boost_uses,padlocks,rod_tier`,
   )
   const row = Array.isArray(rows) ? rows[0] : null
   return {
     playerId,
     balance: Number(row?.balance) || 0,
     bankBalance: Number(row?.bank_balance) || 0,
+    dailyStreak: Number(row?.daily_streak) || 0,
     lastDailyAt: row?.last_daily_at || null,
     lastWorkAt: row?.last_work_at || null,
+    loanLimit: Number(row?.loan_limit) || BASE_LOAN_LIMIT,
     loanPrincipal: Number(row?.loan_principal) || 0,
     loanBoost: Number(row?.loan_boost) || 0,
     luckCharges: Number(row?.luck_charges) || 0,
-    luckActive: Boolean(row?.luck_active),
+    luckActiveUses: Number(row?.luck_active_uses) || 0,
+    luckActive: (Number(row?.luck_active_uses) || 0) > 0,
+    payoutBoost: Number(row?.payout_boost) || 0,
+    payoutBoostUses: Number(row?.payout_boost_uses) || 0,
     loanBoostActive: Boolean(row?.loan_boost_active),
     padlocks: Number(row?.padlocks) || 0,
     rodTier: Number(row?.rod_tier) || 0,
@@ -257,7 +283,7 @@ export async function claimWork(ctx, amount = randomWorkAmount()) {
   })
 }
 
-export async function adjustBalance(ctx, delta) {
+export async function adjustBalance(ctx, delta, { income = false } = {}) {
   const playerId = getPlayerId(ctx)
   const res = await supabaseFetch(ctx, 'rpc/adjust_economy_balance', {
     method: 'POST',
@@ -266,6 +292,7 @@ export async function adjustBalance(ctx, delta) {
       p_jid: ctx?.sender || '',
       p_name: ctx?.msg?.pushName || '',
       p_delta: Math.trunc(delta),
+      p_income: Boolean(income),
     }),
   })
   return { ok: Boolean(res?.ok), balance: Number(res?.balance) || 0 }
@@ -409,6 +436,7 @@ export async function buyShopItem(ctx, item, qty = 1) {
     balance: Number(res?.balance) || 0,
     loanBoost: Number(res?.loan_boost) || 0,
     luckCharges: Number(res?.luck_charges) || 0,
+    payoutBoost: Number(res?.payout_boost) || 0,
     padlocks: Number(res?.padlocks) || 0,
     rodTier: Number(res?.rod_tier) || 0,
   }
@@ -430,7 +458,9 @@ export async function useItem(ctx, itemId) {
     reason: res?.reason || '',
     itemId: res?.item_id || itemId,
     luckCharges: Number(res?.luck_charges) ?? null,
-    luckActive: Boolean(res?.luck_active),
+    luckActiveUses: Number(res?.luck_active_uses) ?? null,
+    payoutBoost: Number(res?.payout_boost) ?? null,
+    payoutBoostUses: Number(res?.payout_boost_uses) ?? null,
     loanBoost: Number(res?.loan_boost) ?? null,
     loanBoostActive: Boolean(res?.loan_boost_active),
   }
@@ -452,6 +482,7 @@ export async function startCoinflipBet(ctx, bet) {
     balance: Number(res?.balance) || 0,
     boosted: Boolean(res?.boosted),
     luckCharges: Number(res?.luck_charges) || 0,
+    luckActiveUses: Number(res?.luck_active_uses) || 0,
   }
 }
 
@@ -472,6 +503,7 @@ export async function claimFish(ctx, rewardsByTier) {
     reason: res?.reason || '',
     rodTier: Number(res?.rod_tier) || 0,
     reward: Number(res?.reward) || 0,
+    boost: Number(res?.boost) || 0,
     balance: Number(res?.balance) || 0,
     nextFishAt: res?.next_fish_at || null,
   }
@@ -481,12 +513,53 @@ export async function rewardMinigame(ctx, points = 1) {
   const reward = Math.max(0, Math.trunc(Number(points) || 0)) * MINIGAME_REWARD_PER_POINT
   if (!reward || !getPlayerId(ctx)) return 0
   try {
-    const res = await adjustBalance(ctx, reward)
+    const res = await adjustBalance(ctx, reward, { income: true })
+    if (res.ok) trackQuest(ctx, 'game').catch(() => {})
     return res.ok ? reward : 0
   } catch (error) {
     ctx?.logger?.warn?.({ err: error }, 'Gagal memberi hadiah minigame ke balance')
     return 0
   }
+}
+
+export async function trackQuest(ctx, kind) {
+  const playerId = getPlayerId(ctx)
+  if (!playerId || !QUEST_TARGETS[kind]) return null
+  return supabaseFetch(ctx, 'rpc/add_economy_quest_progress', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_kind: kind,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+    }),
+  })
+}
+
+export async function getQuest(ctx) {
+  const playerId = getPlayerId(ctx)
+  if (!playerId) return null
+  return supabaseFetch(ctx, 'rpc/get_economy_quest', {
+    method: 'POST',
+    body: JSON.stringify({ p_player_id: playerId }),
+  })
+}
+
+export async function claimQuest(ctx) {
+  const playerId = getPlayerId(ctx)
+  const res = await supabaseFetch(ctx, 'rpc/claim_economy_quest', {
+    method: 'POST',
+    body: JSON.stringify({
+      p_player_id: playerId,
+      p_jid: ctx?.sender || '',
+      p_name: ctx?.msg?.pushName || '',
+      p_work_target: QUEST_TARGETS.work,
+      p_fish_target: QUEST_TARGETS.fish,
+      p_game_target: QUEST_TARGETS.game,
+      p_reward: QUEST_REWARD,
+    }),
+  })
+  return { ok: Boolean(res?.ok), reason: res?.reason || '', reward: Number(res?.reward) || 0, balance: Number(res?.balance) || 0 }
 }
 
 export async function getBankStatus(ctx, targetJid = null) {

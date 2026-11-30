@@ -17,7 +17,7 @@ const FISH_POOLS = {
   3: [
     { weight: 45, name: 'Tuna Bluefin', emoji: '🐟', min: 30_000, max: 50_000 },
     { weight: 35, name: 'Marlin Biru', emoji: '🦈', min: 55_000, max: 85_000 },
-    { weight: 20, name: 'Ikan Naga Emas', emoji: '🐉', min: 95_000, max: 140_000 },
+    { weight: 20, name: 'Ikan Naga Emas', emoji: '🐉', min: 70_000, max: 90_000 },
   ],
 }
 
@@ -81,7 +81,7 @@ export default {
         '',
         `🪄 Joran   : ${ROD_NAMES[res.rodTier] || `Tier ${res.rodTier}`}`,
         `${catchItem.emoji} Dapat   : *${catchItem.name}*`,
-        `➕ Terjual : *+${formatRupiah(res.reward || catchItem.price)}*`,
+        `➕ Terjual : *+${formatRupiah(res.reward || catchItem.price)}*${res.boost ? ' _(+5.9% payout boost)_' : ''}`,
         `💵 Saldo   : *${formatRupiah(res.balance)}*`,
         `⏳ Cooldown: 3 menit`,
       ].join('\n'),

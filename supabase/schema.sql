@@ -61,7 +61,7 @@ values
   ('120363407329844372@g.us', '57956355858508', '57956355858508@lid', 'Rasy', 4, '{"anime": 1, "tebakbendera": 3}'::jsonb)
 on conflict (chat, player_id) do nothing;
 
--- Economy: saldo Rupiah global per pemain (daily reset 12:00 WIB, work cd 5 menit, loan)
+-- Economy: saldo Rupiah global per pemain (daily reset 12:00 WIB, work cd 10 menit, loan)
 create table if not exists public.economy (
   player_id text primary key,
   jid text not null default '',
@@ -91,7 +91,16 @@ alter table public.economy
   add column if not exists last_rob_at timestamptz,
   add column if not exists last_robbed_at timestamptz,
   add column if not exists luck_active boolean not null default false,
-  add column if not exists loan_boost_active boolean not null default false;
+  add column if not exists luck_active_uses integer not null default 0,
+  add column if not exists payout_boost integer not null default 0,
+  add column if not exists payout_boost_uses integer not null default 0,
+  add column if not exists loan_boost_active boolean not null default false,
+  add column if not exists daily_streak integer not null default 0,
+  add column if not exists quest_period bigint not null default 0,
+  add column if not exists quest_work integer not null default 0,
+  add column if not exists quest_fish integer not null default 0,
+  add column if not exists quest_game integer not null default 0,
+  add column if not exists quest_claimed boolean not null default false;
 
 create or replace function public.claim_economy_daily(
   p_player_id text,
@@ -110,6 +119,9 @@ declare
   v_next_reset timestamptz := to_timestamp((v_period + 1) * 86400 + 18000);
   v_row public.economy%rowtype;
   v_last_period bigint;
+  v_streak integer := 1;
+  v_bonus bigint := 0;
+  v_total bigint;
 begin
   insert into public.economy (player_id, jid, name)
   values (p_player_id, coalesce(p_jid, ''), coalesce(p_name, ''))
@@ -126,16 +138,28 @@ begin
       return jsonb_build_object(
         'claimed', false,
         'balance', v_row.balance,
+        'streak', coalesce(v_row.daily_streak, 0),
         'next_reset_at', v_next_reset
       );
+    elsif v_last_period = v_period - 1 then
+      v_streak := coalesce(v_row.daily_streak, 0) + 1;
     end if;
+  end if;
+
+  v_bonus := round(p_amount * least(greatest(v_streak - 1, 0), 10) * 0.10)::bigint;
+  v_total := p_amount + v_bonus;
+
+  if coalesce(v_row.payout_boost_uses, 0) > 0 then
+    v_total := round(v_total * 1.059)::bigint;
   end if;
 
   update public.economy
   set
     jid = coalesce(nullif(p_jid, ''), economy.jid),
     name = coalesce(nullif(p_name, ''), economy.name),
-    balance = economy.balance + p_amount,
+    balance = economy.balance + v_total,
+    payout_boost_uses = case when coalesce(v_row.payout_boost_uses, 0) > 0 then v_row.payout_boost_uses - 1 else coalesce(v_row.payout_boost_uses, 0) end,
+    daily_streak = v_streak,
     last_daily_at = v_now,
     updated_at = v_now
   where player_id = p_player_id
@@ -143,7 +167,10 @@ begin
 
   return jsonb_build_object(
     'claimed', true,
-    'amount', p_amount,
+    'amount', v_total,
+    'base_amount', p_amount,
+    'streak_bonus', v_bonus,
+    'streak', v_streak,
     'balance', v_row.balance,
     'next_reset_at', v_next_reset
   );
@@ -155,7 +182,7 @@ create or replace function public.claim_economy_work(
   p_jid text default '',
   p_name text default '',
   p_amount bigint default 10000,
-  p_cooldown_seconds integer default 300
+  p_cooldown_seconds integer default 600
 )
 returns jsonb
 language plpgsql
@@ -166,6 +193,7 @@ declare
   v_now timestamptz := now();
   v_row public.economy%rowtype;
   v_next_work timestamptz;
+  v_total bigint;
 begin
   insert into public.economy (player_id, jid, name)
   values (p_player_id, coalesce(p_jid, ''), coalesce(p_name, ''))
@@ -187,19 +215,27 @@ begin
     end if;
   end if;
 
+  v_total := p_amount;
+  if coalesce(v_row.payout_boost_uses, 0) > 0 then
+    v_total := round(p_amount * 1.059)::bigint;
+  end if;
+
   update public.economy
   set
     jid = coalesce(nullif(p_jid, ''), economy.jid),
     name = coalesce(nullif(p_name, ''), economy.name),
-    balance = economy.balance + p_amount,
+    balance = economy.balance + v_total,
     last_work_at = v_now,
+    payout_boost_uses = case when coalesce(v_row.payout_boost_uses, 0) > 0 then v_row.payout_boost_uses - 1 else coalesce(v_row.payout_boost_uses, 0) end,
     updated_at = v_now
   where player_id = p_player_id
   returning * into v_row;
 
+  perform public.add_economy_quest_progress(p_player_id, 'work', p_jid, p_name);
+
   return jsonb_build_object(
     'worked', true,
-    'amount', p_amount,
+    'amount', v_total,
     'balance', v_row.balance,
     'next_work_at', v_now + make_interval(secs => p_cooldown_seconds)
   );
@@ -210,7 +246,8 @@ create or replace function public.adjust_economy_balance(
   p_player_id text,
   p_jid text default '',
   p_name text default '',
-  p_delta bigint default 0
+  p_delta bigint default 0,
+  p_income boolean default false
 )
 returns jsonb
 language plpgsql
@@ -219,17 +256,28 @@ set search_path = public
 as $$
 declare
   v_balance bigint;
+  v_row public.economy%rowtype;
+  v_delta bigint := p_delta;
 begin
   insert into public.economy (player_id, jid, name)
   values (p_player_id, coalesce(p_jid, ''), coalesce(p_name, ''))
   on conflict (player_id) do nothing;
 
-  select balance into v_balance
+  select * into v_row
   from public.economy
   where player_id = p_player_id
   for update;
+  v_balance := v_row.balance;
 
-  if v_balance + p_delta < 0 then
+  if p_delta < 0 then
+    p_income := false;
+  end if;
+
+  if p_income and p_delta > 0 and coalesce(v_row.payout_boost_uses, 0) > 0 then
+    v_delta := round(p_delta * 1.059)::bigint;
+  end if;
+
+  if v_balance + v_delta < 0 then
     return jsonb_build_object(
       'ok', false,
       'balance', v_balance
@@ -240,7 +288,8 @@ begin
   set
     jid = coalesce(nullif(p_jid, ''), economy.jid),
     name = coalesce(nullif(p_name, ''), economy.name),
-    balance = v_balance + p_delta,
+    balance = v_balance + v_delta,
+    payout_boost_uses = case when p_income and p_delta > 0 and coalesce(v_row.payout_boost_uses, 0) > 0 then v_row.payout_boost_uses - 1 else coalesce(v_row.payout_boost_uses, 0) end,
     updated_at = now()
   where player_id = p_player_id
   returning balance into v_balance;
@@ -369,7 +418,7 @@ begin
   return jsonb_build_object(
     'balance', v_row.balance,
     'loan_limit', v_row.loan_limit,
-    'boosted_limit', case when coalesce(v_row.loan_boost_active, false) then floor(v_row.loan_limit * 1.5)::bigint else v_row.loan_limit end,
+    'boosted_limit', case when coalesce(v_row.loan_boost_active, false) then floor(v_row.loan_limit * 1.89)::bigint else v_row.loan_limit end,
     'loan_boost', coalesce(v_row.loan_boost, 0),
     'loan_boost_active', coalesce(v_row.loan_boost_active, false),
     'loan_principal', v_row.loan_principal,
@@ -424,7 +473,7 @@ begin
   v_max_allowed := v_row.loan_limit;
   if p_amount > v_row.loan_limit then
     if coalesce(v_row.loan_boost_active, false) then
-      v_max_allowed := floor(v_row.loan_limit * 1.5)::bigint;
+      v_max_allowed := floor(v_row.loan_limit * 1.89)::bigint;
       if p_amount <= v_max_allowed then
         v_boost_used := true;
       end if;
@@ -654,7 +703,8 @@ begin
     name = coalesce(nullif(p_name, ''), economy.name),
     balance = v_row.balance - v_total,
     loan_boost = case when p_item_id = 'boost_loan' then coalesce(v_row.loan_boost, 0) + p_qty else coalesce(v_row.loan_boost, 0) end,
-    luck_charges = case when p_item_id = 'boost_luck' then coalesce(v_row.luck_charges, 0) + (p_qty * 15) else coalesce(v_row.luck_charges, 0) end,
+    luck_charges = case when p_item_id = 'boost_luck' then coalesce(v_row.luck_charges, 0) + p_qty else coalesce(v_row.luck_charges, 0) end,
+    payout_boost = case when p_item_id = 'boost_payout' then coalesce(v_row.payout_boost, 0) + p_qty else coalesce(v_row.payout_boost, 0) end,
     padlocks = case when p_item_id = 'padlock' then coalesce(v_row.padlocks, 0) + p_qty else coalesce(v_row.padlocks, 0) end,
     rod_tier = case when p_rod_tier > 0 then p_rod_tier else coalesce(v_row.rod_tier, 0) end,
     updated_at = now()
@@ -667,6 +717,7 @@ begin
     'balance', v_row.balance,
     'loan_boost', v_row.loan_boost,
     'luck_charges', v_row.luck_charges,
+    'payout_boost', v_row.payout_boost,
     'padlocks', v_row.padlocks,
     'rod_tier', v_row.rod_tier
   );
@@ -705,14 +756,14 @@ begin
     return jsonb_build_object('ok', false, 'balance', v_row.balance);
   end if;
 
-  v_boosted := coalesce(v_row.luck_active, false);
+  v_boosted := coalesce(v_row.luck_active_uses, 0) > 0;
 
   update public.economy
   set
     jid = coalesce(nullif(p_jid, ''), economy.jid),
     name = coalesce(nullif(p_name, ''), economy.name),
     balance = v_row.balance - p_bet,
-    luck_active = false,
+    luck_active_uses = case when v_boosted then v_row.luck_active_uses - 1 else coalesce(v_row.luck_active_uses, 0) end,
     updated_at = now()
   where player_id = p_player_id
   returning * into v_row;
@@ -722,7 +773,7 @@ begin
     'balance', v_row.balance,
     'boosted', v_boosted,
     'luck_charges', v_row.luck_charges,
-    'luck_active', v_row.luck_active
+    'luck_active_uses', v_row.luck_active_uses
   );
 end;
 $$;
@@ -754,15 +805,12 @@ begin
     if coalesce(v_row.luck_charges, 0) <= 0 then
       return jsonb_build_object('ok', false, 'reason', 'NO_STOCK', 'luck_charges', 0);
     end if;
-    if coalesce(v_row.luck_active, false) then
-      return jsonb_build_object('ok', false, 'reason', 'ALREADY_ACTIVE', 'luck_charges', v_row.luck_charges);
-    end if;
     update public.economy
     set
       jid = coalesce(nullif(p_jid, ''), economy.jid),
       name = coalesce(nullif(p_name, ''), economy.name),
       luck_charges = v_row.luck_charges - 1,
-      luck_active = true,
+      luck_active_uses = coalesce(v_row.luck_active_uses, 0) + 8,
       updated_at = now()
     where player_id = p_player_id
     returning * into v_row;
@@ -770,7 +818,28 @@ begin
       'ok', true,
       'item_id', 'boost_luck',
       'luck_charges', v_row.luck_charges,
-      'luck_active', true
+      'luck_active_uses', v_row.luck_active_uses
+    );
+  end if;
+
+  if p_item_id = 'boost_payout' then
+    if coalesce(v_row.payout_boost, 0) <= 0 then
+      return jsonb_build_object('ok', false, 'reason', 'NO_STOCK', 'payout_boost', 0);
+    end if;
+    update public.economy
+    set
+      jid = coalesce(nullif(p_jid, ''), economy.jid),
+      name = coalesce(nullif(p_name, ''), economy.name),
+      payout_boost = v_row.payout_boost - 1,
+      payout_boost_uses = coalesce(v_row.payout_boost_uses, 0) + 8,
+      updated_at = now()
+    where player_id = p_player_id
+    returning * into v_row;
+    return jsonb_build_object(
+      'ok', true,
+      'item_id', 'boost_payout',
+      'payout_boost', v_row.payout_boost,
+      'payout_boost_uses', v_row.payout_boost_uses
     );
   end if;
 
@@ -820,6 +889,7 @@ declare
   v_next_fish timestamptz;
   v_tier integer;
   v_reward bigint;
+  v_boosted boolean := false;
 begin
   insert into public.economy (player_id, jid, name)
   values (p_player_id, coalesce(p_jid, ''), coalesce(p_name, ''))
@@ -849,6 +919,10 @@ begin
   end if;
 
   v_reward := coalesce((p_rewards ->> (v_tier - 1))::bigint, 0);
+  v_boosted := coalesce(v_row.payout_boost_uses, 0) > 0;
+  if v_boosted then
+    v_reward := round(v_reward * 1.059)::bigint;
+  end if;
 
   update public.economy
   set
@@ -856,14 +930,18 @@ begin
     name = coalesce(nullif(p_name, ''), economy.name),
     balance = v_row.balance + v_reward,
     last_fish_at = v_now,
+    payout_boost_uses = case when v_boosted then v_row.payout_boost_uses - 1 else coalesce(v_row.payout_boost_uses, 0) end,
     updated_at = v_now
   where player_id = p_player_id
   returning * into v_row;
+
+  perform public.add_economy_quest_progress(p_player_id, 'fish', p_jid, p_name);
 
   return jsonb_build_object(
     'ok', true,
     'rod_tier', v_tier,
     'reward', v_reward,
+    'boost', case when v_boosted then 1 else 0 end,
     'balance', v_row.balance,
     'next_fish_at', v_now + make_interval(secs => p_cooldown_seconds)
   );
@@ -899,7 +977,7 @@ begin
   end if;
   v_eff := least(v_hours, 168);
   for v_i in 1..v_eff loop
-    v_bal := least(1000000000000::bigint, v_bal + floor(v_bal * 0.015)::bigint);
+    v_bal := least(1000000000000::bigint, v_bal + floor(v_bal * 0.004)::bigint);
   end loop;
   return query select
     v_bal,
@@ -1278,3 +1356,133 @@ begin
 end;
 $$;
 
+
+-- Daily quest: progres disimpan di kolom economy, reset 12:00 WIB (sama dengan daily).
+create or replace function public.get_economy_quest(p_player_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_period bigint := floor((extract(epoch from now()) - 18000) / 86400)::bigint;
+  v_row public.economy%rowtype;
+begin
+  select * into v_row from public.economy where player_id = p_player_id;
+  if not found or v_row.quest_period <> v_period then
+    return jsonb_build_object('period', v_period, 'work', 0, 'fish', 0, 'game', 0, 'claimed', false);
+  end if;
+  return jsonb_build_object(
+    'period', v_period,
+    'work', coalesce(v_row.quest_work, 0),
+    'fish', coalesce(v_row.quest_fish, 0),
+    'game', coalesce(v_row.quest_game, 0),
+    'claimed', coalesce(v_row.quest_claimed, false)
+  );
+end;
+$$;
+
+create or replace function public.add_economy_quest_progress(
+  p_player_id text,
+  p_kind text,
+  p_jid text default '',
+  p_name text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_period bigint := floor((extract(epoch from now()) - 18000) / 86400)::bigint;
+  v_row public.economy%rowtype;
+  v_work integer := 0;
+  v_fish integer := 0;
+  v_game integer := 0;
+begin
+  if p_kind not in ('work', 'fish', 'game') then
+    return jsonb_build_object('ok', false, 'reason', 'INVALID_KIND');
+  end if;
+
+  insert into public.economy (player_id, jid, name)
+  values (p_player_id, coalesce(p_jid, ''), coalesce(p_name, ''))
+  on conflict (player_id) do nothing;
+
+  select * into v_row from public.economy where player_id = p_player_id for update;
+
+  if v_row.quest_period = v_period then
+    v_work := coalesce(v_row.quest_work, 0);
+    v_fish := coalesce(v_row.quest_fish, 0);
+    v_game := coalesce(v_row.quest_game, 0);
+  end if;
+
+  if p_kind = 'work' then v_work := v_work + 1;
+  elsif p_kind = 'fish' then v_fish := v_fish + 1;
+  else v_game := v_game + 1;
+  end if;
+
+  update public.economy
+  set
+    jid = coalesce(nullif(p_jid, ''), economy.jid),
+    name = coalesce(nullif(p_name, ''), economy.name),
+    quest_period = v_period,
+    quest_work = v_work,
+    quest_fish = v_fish,
+    quest_game = v_game,
+    quest_claimed = case when v_row.quest_period = v_period then coalesce(v_row.quest_claimed, false) else false end,
+    updated_at = now()
+  where player_id = p_player_id;
+
+  return jsonb_build_object('ok', true, 'period', v_period, 'work', v_work, 'fish', v_fish, 'game', v_game);
+end;
+$$;
+
+create or replace function public.claim_economy_quest(
+  p_player_id text,
+  p_jid text default '',
+  p_name text default '',
+  p_work_target integer default 1,
+  p_fish_target integer default 2,
+  p_game_target integer default 3,
+  p_reward bigint default 75000
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_period bigint := floor((extract(epoch from now()) - 18000) / 86400)::bigint;
+  v_row public.economy%rowtype;
+begin
+  insert into public.economy (player_id, jid, name)
+  values (p_player_id, coalesce(p_jid, ''), coalesce(p_name, ''))
+  on conflict (player_id) do nothing;
+
+  select * into v_row from public.economy where player_id = p_player_id for update;
+
+  if v_row.quest_period <> v_period then
+    return jsonb_build_object('ok', false, 'reason', 'NO_PROGRESS');
+  end if;
+  if coalesce(v_row.quest_claimed, false) then
+    return jsonb_build_object('ok', false, 'reason', 'ALREADY_CLAIMED', 'balance', v_row.balance);
+  end if;
+  if coalesce(v_row.quest_work, 0) < p_work_target
+     or coalesce(v_row.quest_fish, 0) < p_fish_target
+     or coalesce(v_row.quest_game, 0) < p_game_target then
+    return jsonb_build_object('ok', false, 'reason', 'INCOMPLETE', 'balance', v_row.balance);
+  end if;
+
+  update public.economy
+  set
+    jid = coalesce(nullif(p_jid, ''), economy.jid),
+    name = coalesce(nullif(p_name, ''), economy.name),
+    balance = v_row.balance + p_reward,
+    quest_claimed = true,
+    updated_at = now()
+  where player_id = p_player_id
+  returning * into v_row;
+
+  return jsonb_build_object('ok', true, 'reward', p_reward, 'balance', v_row.balance);
+end;
+$$;

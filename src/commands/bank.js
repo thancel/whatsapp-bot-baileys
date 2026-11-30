@@ -55,7 +55,7 @@ export async function handleDeposit(ctx, amountToken) {
         ? [`📈 Bunga   : *+${formatRupiah(res.interestEarned)}* (${res.hoursApplied} jam)`]
         : []),
       `💵 Tunai   : *${formatRupiah(res.balance)}*`,
-      `🔒 Bank    : *${formatRupiah(res.bankBalance)}* (+1.5%/jam)`,
+      `🔒 Bank    : *${formatRupiah(res.bankBalance)}* (+0.4%/jam)`,
       `💰 Total   : *${formatRupiah(res.balance + res.bankBalance)}*`,
     ].join('\n'),
   )
@@ -123,7 +123,7 @@ export default {
   name: 'bank',
   aliases: ['brankas', 'tabungan'],
   category: 'Economy',
-  description: 'Brankas bank (+1.5%/jam & aman dari !rob)',
+  description: 'Brankas bank (+0.4%/jam & aman dari !rob)',
   cooldown: 3,
   async run(ctx) {
     const sub = (ctx.args[0] || '').trim().toLowerCase()
@@ -147,7 +147,7 @@ export default {
           '🏛️ *BRANKAS BANK*',
           '',
           `💵 Tunai : *${formatRupiah(st.balance)}* _(bisa dirampok)_`,
-          `🔒 Bank  : *${formatRupiah(st.bankBalance)}* _(+1.5%/jam, aman dari !rob)_`,
+          `🔒 Bank  : *${formatRupiah(st.bankBalance)}* _(+0.4%/jam, aman dari !rob)_`,
           `💰 Total : *${formatRupiah(st.balance + st.bankBalance)}*`,
           ...(st.interestEarned > 0
             ? [`📈 Bunga Masuk: *+${formatRupiah(st.interestEarned)}* (${st.hoursApplied} jam)`]

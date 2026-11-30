@@ -1,8 +1,9 @@
-import { economyErrorMessage, formatRupiah, getBalance, useItem } from '../lib/economy.js'
+import { economyErrorMessage, formatRupiah, getBalance, LOAN_BOOST_MULT, LUCK_USES_PER_USE, LUCK_WIN_PCT, PAYOUT_BOOST_PCT, PAYOUT_BOOST_USES, useItem } from '../lib/economy.js'
 
 const SHOP_ITEMS = [
-  { id: 'boost_loan', label: 'Boost Pinjaman', alias: ['boostloan', 'boostpinjaman', 'boostpinjam', 'pinjaman', 'loanboost'] },
+  { id: 'boost_loan', label: 'Boost Pinjaman', alias: ['boostloan', 'boostpinjaman', 'boostpinjam', 'pinjaman', 'loanboost', 'loan'] },
   { id: 'boost_luck', label: 'Boost Luck', alias: ['boostluck', 'luck', 'lucky', 'hoki'] },
+  { id: 'boost_payout', label: 'Payout Boost', alias: ['payoutboost', 'payout', 'boostpayout', 'incomeboost', 'boostincome'] },
   { id: 'rod_1', label: 'Joran Kayu', alias: ['joran1', 'tier1', 'jorankayu', 'kayu', 'rod1'] },
   { id: 'rod_2', label: 'Joran Carbon', alias: ['joran2', 'tier2', 'jorancarbon', 'carbon', 'rod2'] },
   { id: 'rod_3', label: 'Joran Sultan', alias: ['joran3', 'tier3', 'joransultan', 'joranemas', 'sultan', 'emas', 'rod3'] },
@@ -11,7 +12,7 @@ const SHOP_ITEMS = [
 
 function parseItemArg(token = '') {
   const s = String(token).trim()
-  // Coba parse sebagai nomor urut (1-6)
+  // Coba parse sebagai nomor urut (1-7)
   const num = parseInt(s, 10)
   if (num >= 1 && num <= SHOP_ITEMS.length) {
     return SHOP_ITEMS[num - 1].id
@@ -32,7 +33,7 @@ export default {
   name: 'use',
   aliases: ['pakai', 'aktifkan'],
   category: 'Economy',
-  description: 'Aktifkan item dari inventaris (!use 1-6 / !use luck / !use boost_loan)',
+  description: 'Aktifkan item dari inventaris (!use 1-7 / !use loan / !use luck / !use payout)',
   cooldown: 3,
   async run(ctx) {
     const itemId = parseItemArg(ctx.args[0] || '')
@@ -43,8 +44,8 @@ export default {
         [
           `🎒 Format: *${ctx.prefix}use <item>*`,
           `Item yang bisa diaktifkan: ${usableList}`,
-          `Contoh: *${ctx.prefix}use 1* (Boost Pinjaman), *${ctx.prefix}use 2* (Boost Luck)`,
-          `Atau: *${ctx.prefix}use luck*, *${ctx.prefix}use boost_loan*`,
+          `Contoh: *${ctx.prefix}use 1* (Boost Pinjaman), *${ctx.prefix}use 2* (Boost Luck), *${ctx.prefix}use 3* (Payout Boost)`,
+          `Atau: *${ctx.prefix}use loan*, *${ctx.prefix}use luck*, *${ctx.prefix}use payout*`,
           '',
           `Joran & Gembok aktif otomatis setelah dibeli.`,
         ].join('\n'),
@@ -83,10 +84,24 @@ export default {
         [
           `🍀 *BOOST LUCK AKTIF!*`,
           '',
-          `Peluang menang *${ctx.prefix}cf* jadi *55%* untuk 1x giliran berikutnya!`,
-          `Stok sisa: *${res.luckCharges}x*`,
+          `Peluang menang *${ctx.prefix}cf* jadi *${LUCK_WIN_PCT}%*`,
+          `Jatah main: *+${LUCK_USES_PER_USE}x* → total sisa *${res.luckActiveUses}x*`,
+          `Stok Boost Luck: *${res.luckCharges}x*`,
           '',
+          `Bisa ditumpuk: *${ctx.prefix}use luck* lagi untuk +${LUCK_USES_PER_USE}x.`,
           `Gunakan sekarang: *${ctx.prefix}cf head 50k*`,
+        ].join('\n'),
+      )
+    } else if (itemId === 'boost_payout') {
+      await ctx.reply(
+        [
+          `💸 *PAYOUT BOOST AKTIF!*`,
+          '',
+          `Semua income (*daily/work/fish*) jadi *+${PAYOUT_BOOST_PCT}%*`,
+          `Jatah klaim: *+${PAYOUT_BOOST_USES}x* → total sisa *${res.payoutBoostUses}x*`,
+          `Stok Payout Boost: *${res.payoutBoost}x*`,
+          '',
+          `Bisa ditumpuk: *${ctx.prefix}use payout* lagi untuk +${PAYOUT_BOOST_USES}x.`,
         ].join('\n'),
       )
     } else if (itemId === 'boost_loan') {
@@ -97,7 +112,7 @@ export default {
         [
           `⚡ *BOOST PINJAMAN AKTIF!*`,
           '',
-          `Limit pinjaman jadi *${formatRupiah(Math.floor(baseLimit * 1.5))}* untuk 1x pinjaman berikutnya!`,
+          `Limit pinjaman jadi *${formatRupiah(Math.floor(baseLimit * LOAN_BOOST_MULT))}* untuk 1x pinjaman berikutnya!`,
           `Stok sisa: *${res.loanBoost}x*`,
           '',
           `Gunakan sekarang: *${ctx.prefix}loan <nominal>*`,

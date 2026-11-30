@@ -6,18 +6,19 @@ const MEDALS = ['🥇', '🥈', '🥉']
 const BALANCE_ARGS = new Set(['bal', 'cash', 'balance'])
 const POINT_ARGS = new Set(['point'])
 
-function formatEntryLabel(entry, mentions) {
-  if (entry.jid) {
-    mentions.push(entry.jid)
-    return `@${jidToNumber(entry.jid)}`
-  }
-  return `*${entry.name || entry.id}*`
-}
-
 function resolveEntryKey(ctx, entry) {
   const raw = entry.jid || entry.id
   const participant = findParticipant(ctx?.groupMetadata, raw)
-  return jidToNumber(participant?.phoneNumber || raw) || String(entry.id || '')
+  if (participant?.phoneNumber) return jidToNumber(participant.phoneNumber)
+  if (entry.jid && !String(entry.jid).endsWith('@lid')) return jidToNumber(entry.jid)
+  return jidToNumber(entry.id) || String(entry.id || '')
+}
+
+function formatEntryLabel(ctx, entry) {
+  const name = String(entry.name || '').trim()
+  if (name) return `*${name}*`
+  const number = resolveEntryKey(ctx, entry)
+  return `*${number || entry.id}*`
 }
 
 export default {
@@ -44,14 +45,13 @@ export default {
         )
       }
 
-      const mentions = []
       const top = ranking.slice(0, 10)
       const lines = [
         '🏆 *LEADERBOARD BALANCE*',
         '',
         ...top.map((entry, i) => {
           const rank = MEDALS[i] || `${i + 1}.`
-          return `${rank} ${formatEntryLabel(entry, mentions)} — *${formatRupiah(entry.balance)}*`
+          return `${rank} ${formatEntryLabel(ctx, entry)} — *${formatRupiah(entry.balance)}*`
         }),
       ]
 
@@ -60,7 +60,7 @@ export default {
         lines.push('', `📍 Posisimu: *#${myIdx + 1}* (${formatRupiah(ranking[myIdx].balance)})`)
       }
 
-      return ctx.reply({ text: lines.join('\n'), mentions })
+      return ctx.reply(lines.join('\n'))
     }
 
     if (POINT_ARGS.has(arg)) {
@@ -82,14 +82,13 @@ export default {
         )
       }
 
-      const mentions = []
       const top = ranking.slice(0, 10)
       const lines = [
         '🏆 *LEADERBOARD POINT*',
         '',
         ...top.map((entry, i) => {
           const rank = MEDALS[i] || `${i + 1}.`
-          return `${rank} ${formatEntryLabel(entry, mentions)} — *${entry.score}* poin`
+          return `${rank} ${formatEntryLabel(ctx, entry)} — *${entry.score}* poin`
         }),
       ]
 
@@ -98,7 +97,7 @@ export default {
         lines.push('', `📍 Posisimu: *#${myIdx + 1}* (${ranking[myIdx].score} poin)`)
       }
 
-      return ctx.reply({ text: lines.join('\n'), mentions })
+      return ctx.reply(lines.join('\n'))
     }
 
     await ctx.reply(

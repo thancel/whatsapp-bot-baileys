@@ -69,7 +69,9 @@ export default {
           ? `⚡ Stok Boost Pinjaman: *${res.loanBoost}x*`
           : item.id === 'boost_luck'
             ? `🍀 Sisa Boost Luck (!cf): *${res.luckCharges}x*`
-            : item.id === 'padlock'
+            : item.id === 'boost_payout'
+              ? `💸 Sisa Payout Boost: *${res.payoutBoost}x*`
+              : item.id === 'padlock'
               ? `🔒 Stok Gembok: *${res.padlocks}x*`
               : `🎣 Joran aktif: *Tier ${res.rodTier}*`
 

@@ -25,21 +25,18 @@ export default {
 
     const prefixList = ctx.config.prefixes?.length ? ctx.config.prefixes.join(' ') : ctx.prefix
     const lines = [
-      `╭━━〔 *${ctx.config.botName}* 〕━━⬣`,
-      `┃ Halo! 👋`,
-      `┃ Prefix  : *${prefixList}*`,
-      `┃ Command : *${unique.length}*`,
-      `╰━━━━━━━━━━━━━━━━━━⬣`,
+      `*${ctx.config.botName}*`,
+      `Prefix: \`${prefixList}\` • Total: *${unique.length}* perintah`,
     ]
 
     for (const category of sortedCategories) {
-      lines.push('', `*${category.toUpperCase()}*`)
+      lines.push('', `*${category}*`)
       for (const command of categories.get(category)) {
-        lines.push(`  ${ctx.prefix}${command.name} — ${command.description || 'Tanpa deskripsi'}`)
+        lines.push(`• ${ctx.prefix}${command.name} — ${command.description || 'Tanpa deskripsi'}`)
       }
     }
 
-    lines.push('', `⏱️ Uptime: ${runtime()}`)
+    lines.push('', `⏱️ Uptime: ${runtime()} • Ketik ${ctx.prefix}<perintah>`)
     await ctx.reply(lines.join('\n'))
   },
 }

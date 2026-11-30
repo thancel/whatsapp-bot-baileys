@@ -5,6 +5,7 @@ import {
   formatRupiah,
   getBalance,
   isBetToken,
+  LUCK_WIN_PCT,
   parseBet,
   startCoinflipBet,
 } from '../lib/economy.js'
@@ -38,7 +39,7 @@ export async function runCoinflip(ctx, { side, betToken }, deps = {}) {
     deps.flip ||
     ((choice, boosted) => {
       if (boosted) {
-        const win = randomInt(0, 100) < 55
+        const win = randomInt(0, 1000) < LUCK_WIN_PCT * 10
         return win ? choice : choice === 'head' ? 'tail' : 'head'
       }
       return randomInt(0, 2) === 0 ? 'head' : 'tail'
@@ -78,7 +79,7 @@ export async function runCoinflip(ctx, { side, betToken }, deps = {}) {
   await ctx.reply(
     [
       '🪙 *COINFLIP*',
-      ...(debit.boosted ? [`🍀 *Boost Luck +5% aktif!* (Sisa: ${debit.luckCharges}x)`] : []),
+      ...(debit.boosted ? [`🍀 *Boost Luck +4.6% aktif!* (Sisa: ${debit.luckActiveUses}x)`] : []),
       '',
       `🎯 Pilihan : *${side.toUpperCase()}*`,
       `🪙 Hasil   : *${outcome.toUpperCase()}*`,

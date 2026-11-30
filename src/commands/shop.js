@@ -4,7 +4,7 @@ export default {
   name: 'shop',
   aliases: ['toko', 'store'],
   category: 'Economy',
-  description: 'Lihat daftar item & joran di toko',
+  description: 'Lihat daftar item & joran di TOKO ELIT',
   cooldown: 3,
   async run(ctx) {
     let bal = null
@@ -20,14 +20,15 @@ export default {
       bal.rodTier > 0 ? `🎣 Joran Tier ${bal.rodTier}` : '',
       bal.padlocks > 0 ? `🔒 Gembok (${bal.padlocks}x)` : '',
       bal.loanBoost > 0 ? `⚡ Boost Pinjaman (${bal.loanBoost}x${bal.loanBoostActive ? ' • *AKTIF*' : ''})` : '',
-      bal.luckCharges > 0 ? `🍀 Boost Luck (${bal.luckCharges}x${bal.luckActive ? ' • *AKTIF*' : ''})` : '',
+      bal.luckCharges > 0 ? `🍀 Boost Luck (${bal.luckCharges}x${bal.luckActiveUses > 0 ? ` • *AKTIF ${bal.luckActiveUses}x main*` : ''})` : '',
+      bal.payoutBoost > 0 ? `💸 Payout Boost (${bal.payoutBoost}x${bal.payoutBoostUses > 0 ? ` • *AKTIF ${bal.payoutBoostUses}x klaim*` : ''})` : '',
     ].filter(Boolean)
 
     const lines = [
-      '🏪 *TOKO ECONOMY*',
+      '🏪 *TOKO ELIT*',
       `💵 Saldomu: *${formatRupiah(bal.balance)}*`,
       ...(owned.length ? [`🎒 Inventaris: ${owned.join(' • ')}`] : []),
-      ...(owned.some((o) => o.includes('Boost')) ? [`💡 Aktifkan: *${ctx.prefix}use boost_loan* atau *${ctx.prefix}use luck*`] : []),
+      ...(owned.some((o) => o.includes('Boost')) ? [`💡 Aktifkan: *${ctx.prefix}use loan* / *${ctx.prefix}use luck* / *${ctx.prefix}use payout*`] : []),
       '',
       ...SHOP_ITEMS.map((item) => {
         const tag = item.rodTier > 0 && bal.rodTier >= item.rodTier ? ' ✅' : ''
@@ -36,7 +37,7 @@ export default {
       }),
       '',
       `Beli: *${ctx.prefix}buy <nomor/nama> [jumlah]*`,
-      `Aktif: *${ctx.prefix}use boost_loan* / *${ctx.prefix}use luck*`,
+      `Aktif: *${ctx.prefix}use loan* / *${ctx.prefix}use luck* / *${ctx.prefix}use payout*`,
       `Contoh: *${ctx.prefix}buy 1 2*, *${ctx.prefix}buy luck*, *${ctx.prefix}buy joran1*`,
     ]
 

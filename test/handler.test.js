@@ -1690,7 +1690,12 @@ globalThis.fetch = async (url, init) => {
     if (row.balance + p.p_delta < 0) {
       return new Response(JSON.stringify({ ok: false, balance: row.balance }), { status: 200 })
     }
-    row.balance += p.p_delta
+    let delta = p.p_delta
+    if (p.p_income && delta > 0 && row.payout_boost_uses > 0) {
+      delta = Math.round(delta * 1.059)
+      row.payout_boost_uses -= 1
+    }
+    row.balance += delta
     econDb.set(p.p_player_id, row)
     return new Response(JSON.stringify({ ok: true, balance: row.balance }), { status: 200 })
   }
@@ -1739,7 +1744,7 @@ globalThis.fetch = async (url, init) => {
       JSON.stringify({
         balance: row.balance,
         loan_limit: loanLimit,
-        boosted_limit: loanBoostActive ? Math.floor(loanLimit * 1.5) : loanLimit,
+        boosted_limit: loanBoostActive ? Math.floor(loanLimit * 1.89) : loanLimit,
         loan_boost: loanBoost,
         loan_boost_active: loanBoostActive,
         loan_principal: row.loan_principal || 0,
@@ -1782,7 +1787,7 @@ globalThis.fetch = async (url, init) => {
     let boostUsed = false
     if (p.p_amount > row.loan_limit) {
       if (row.loan_boost_active) {
-        maxAllowed = Math.floor(row.loan_limit * 1.5)
+        maxAllowed = Math.floor(row.loan_limit * 1.89)
         if (p.p_amount <= maxAllowed) boostUsed = true
       }
       if (!boostUsed) {
@@ -1874,6 +1879,7 @@ globalThis.fetch = async (url, init) => {
     }
     row.loan_boost ||= 0
     row.luck_charges ||= 0
+    row.payout_boost ||= 0
     row.padlocks ||= 0
     row.rod_tier ||= 0
     if (p.p_rod_tier > 0 && p.p_qty !== 1) {
@@ -1889,6 +1895,7 @@ globalThis.fetch = async (url, init) => {
     row.balance -= totalCost
     if (p.p_item_id === 'boost_loan') row.loan_boost += p.p_qty
     if (p.p_item_id === 'boost_luck') row.luck_charges += p.p_qty
+    if (p.p_item_id === 'boost_payout') row.payout_boost += p.p_qty
     if (p.p_item_id === 'padlock') row.padlocks += p.p_qty
     if (p.p_rod_tier > 0) row.rod_tier = p.p_rod_tier
     econDb.set(p.p_player_id, row)
@@ -1899,6 +1906,7 @@ globalThis.fetch = async (url, init) => {
         balance: row.balance,
         loan_boost: row.loan_boost,
         luck_charges: row.luck_charges,
+        payout_boost: row.payout_boost || 0,
         padlocks: row.padlocks,
         rod_tier: row.rod_tier,
       }),
@@ -1910,11 +1918,17 @@ globalThis.fetch = async (url, init) => {
     const row = econDb.get(p.p_player_id) || { player_id: p.p_player_id, balance: 0, loan_boost: 0, luck_charges: 0 }
     if (p.p_item_id === 'boost_luck') {
       if (!(row.luck_charges > 0)) return new Response(JSON.stringify({ ok: false, reason: 'NO_STOCK', luck_charges: 0 }), { status: 200 })
-      if (row.luck_active) return new Response(JSON.stringify({ ok: false, reason: 'ALREADY_ACTIVE', luck_charges: row.luck_charges }), { status: 200 })
       row.luck_charges -= 1
-      row.luck_active = true
+      row.luck_active_uses = (row.luck_active_uses || 0) + 8
       econDb.set(p.p_player_id, row)
-      return new Response(JSON.stringify({ ok: true, item_id: 'boost_luck', luck_charges: row.luck_charges, luck_active: true }), { status: 200 })
+      return new Response(JSON.stringify({ ok: true, item_id: 'boost_luck', luck_charges: row.luck_charges, luck_active_uses: row.luck_active_uses }), { status: 200 })
+    }
+    if (p.p_item_id === 'boost_payout') {
+      if (!(row.payout_boost > 0)) return new Response(JSON.stringify({ ok: false, reason: 'NO_STOCK', payout_boost: 0 }), { status: 200 })
+      row.payout_boost -= 1
+      row.payout_boost_uses = (row.payout_boost_uses || 0) + 8
+      econDb.set(p.p_player_id, row)
+      return new Response(JSON.stringify({ ok: true, item_id: 'boost_payout', payout_boost: row.payout_boost, payout_boost_uses: row.payout_boost_uses }), { status: 200 })
     }
     if (p.p_item_id === 'boost_loan') {
       if (!(row.loan_boost > 0)) return new Response(JSON.stringify({ ok: false, reason: 'NO_STOCK', loan_boost: 0 }), { status: 200 })
@@ -2063,16 +2077,16 @@ globalThis.fetch = async (url, init) => {
   }
   if (s.includes('/rest/v1/rpc/start_coinflip_bet')) {
     const p = JSON.parse(init.body)
-    const row = econDb.get(p.p_player_id) || { player_id: p.p_player_id, balance: 0, luck_charges: 0, luck_active: false }
+    const row = econDb.get(p.p_player_id) || { player_id: p.p_player_id, balance: 0, luck_charges: 0, luck_active_uses: 0 }
     if (row.balance < p.p_bet) {
       return new Response(JSON.stringify({ ok: false, balance: row.balance }), { status: 200 })
     }
-    const boosted = !!row.luck_active
+    const boosted = (row.luck_active_uses || 0) > 0
     row.balance -= p.p_bet
-    if (boosted) row.luck_active = false
+    if (boosted) row.luck_active_uses -= 1
     econDb.set(p.p_player_id, row)
     return new Response(
-      JSON.stringify({ ok: true, balance: row.balance, boosted, luck_charges: row.luck_charges || 0, luck_active: row.luck_active }),
+      JSON.stringify({ ok: true, balance: row.balance, boosted, luck_charges: row.luck_charges || 0, luck_active_uses: row.luck_active_uses || 0 }),
       { status: 200 },
     )
   }
@@ -2092,14 +2106,21 @@ globalThis.fetch = async (url, init) => {
       }
     }
     const reward = Number(p.p_rewards[row.rod_tier - 1]) || 0
-    row.balance += reward
+    let boosted = false
+    if (row.payout_boost_uses > 0) {
+      boosted = true
+      row.payout_boost_uses -= 1
+    }
+    const finalReward = boosted ? Math.round(reward * 1.059) : reward
+    row.balance += finalReward
     row.last_fish_at = new Date(simNowMs).toISOString()
     econDb.set(p.p_player_id, row)
     return new Response(
       JSON.stringify({
         ok: true,
         rod_tier: row.rod_tier,
-        reward,
+        reward: finalReward,
+        boost: boosted ? 1 : 0,
         balance: row.balance,
         next_fish_at: new Date(simNowMs + p.p_cooldown_seconds * 1000).toISOString(),
       }),
@@ -2157,8 +2178,8 @@ try {
   })
   assert.ok(econMsgs.at(-1).text.includes('masih capek'))
 
-  // Setelah 5 menit bisa !work lagi
-  simNowMs += 300_000
+  // Setelah 10 menit bisa !work lagi
+  simNowMs += 600_000
   await workCmd.run({
     sender: u1,
     senderNumber: '628555000',
@@ -2168,7 +2189,7 @@ try {
     logger,
   })
   const afterWork2Bal = econDb.get('628555000').balance
-  assert.ok(afterWork2Bal > afterWorkBal, 'Setelah 5 menit harus bisa work lagi')
+  assert.ok(afterWork2Bal > afterWorkBal, 'Setelah 10 menit harus bisa work lagi')
 
   await balanceCmd.run({
     sender: u1,
@@ -2372,7 +2393,7 @@ try {
   assert.equal(econDb.get('628555222').loan_limit, 312500, 'Lunas terlambat tidak boleh menaikkan limit')
   assert.ok(econMsgs.at(-1).text.includes('melewati jatuh tempo'))
 
-  // !shop, !buy, Boost Pinjaman +50%, Boost Luck +5% (15x cf), dan !fish / !mancing tier 1-3
+  // !shop, !buy, Boost Pinjaman +89%, Boost Luck +4.6% (8x cf), dan !fish / !mancing tier 1-3
   const u4 = '628555333@s.whatsapp.net'
   econDb.set('628555333', {
     player_id: '628555333',
@@ -2403,17 +2424,11 @@ try {
 
   // Cek !shop
   await econHandler(econSock, { type: 'notify', messages: [makeMsg(u4, '!shop')] })
-  assert.ok(econMsgs.at(-1).text.includes('TOKO ECONOMY') && econMsgs.at(-1).text.includes('Joran Sultan'))
+  assert.ok(econMsgs.at(-1).text.includes('TOKO ELIT') && econMsgs.at(-1).text.includes('Joran Sultan'))
 
-  // Beli 2x Boost Pinjaman (2 * 50k = 100k) - stok masuk inventaris, belum aktif
+  // Beli 2x Boost Pinjaman (2 * 250k = 500k) - stok masuk inventaris, belum aktif
   await econHandler(econSock, { type: 'notify', messages: [makeMsg(u4, '!buy 1 2')] })
-  assert.equal(econDb.get('628555333').balance, 900_000)
-  assert.equal(econDb.get('628555333').loan_boost, 2)
-  assert.ok(!econDb.get('628555333').loan_boost_active, 'Boost belum aktif setelah beli')
-
-  // Beli 2x Boost Pinjaman (2 * 50k = 100k) - stok masuk inventaris, belum aktif
-  await econHandler(econSock, { type: 'notify', messages: [makeMsg(u4, '!buy 1 2')] })
-  assert.equal(econDb.get('628555333').balance, 900_000)
+  assert.equal(econDb.get('628555333').balance, 500_000)
   assert.equal(econDb.get('628555333').loan_boost, 2)
   assert.ok(!econDb.get('628555333').loan_boost_active, 'Boost belum aktif setelah beli')
 
@@ -2441,24 +2456,21 @@ try {
   await econHandler(econSock, { type: 'notify', messages: [makeMsg(u4, '!use 2')] })
   assert.ok(econMsgs.at(-1).text.length > 0, '!use 2 menghasilkan response')
 
-  // Catatan: !loan max setelah !use boost_loan akan memakai limit 1.5x
+  // Catatan: !loan max setelah !use boost_loan akan memakai limit 1.89x
   // Karena econDb balance/state carry-over dari test sebelumnya,
-  // gunakan !loan <nominal> spesifik untuk test boost +50%
-  // Contoh: !loan 300k akan mendapatkan limit naik +50% jika cukup stok
+  // gunakan !loan <nominal> spesifik untuk test boost +89%
+  // Contoh: !loan 300k akan mendapatkan limit naik +89% jika cukup stok
   await runShopUser(loanCmd, ['300k'])
   // Dengan loan_boost_active = true dan nominal 300k > 250k limit,
-  // SQL akan naikkan limit ke 375k (1.5x) untuk 1x pinjamannya
+  // SQL akan naikkan limit ke 472.500 (1.89x) untuk 1x pinjamannya
   assert.equal(econDb.get('628555333').loan_principal, 300_000)
-  assert.ok(econMsgs.at(-1).text.includes('Boost +50%'), 'Boost +50% aktif untuk pinjaman di atas limit')
+  assert.ok(econMsgs.at(-1).text.includes('Boost +89%'), 'Boost +89% aktif untuk pinjaman di atas limit')
   assert.ok(!econDb.get('628555333').loan_boost_active, 'loan_boost_active reset setelah dipakai')
-  assert.equal(econDb.get('628555333').loan_principal, 375_000)
-  assert.ok(!econDb.get('628555333').loan_boost_active, 'loan_boost_active harus false setelah dipakai')
-  assert.ok(econMsgs.at(-1).text.includes('Boost +50%'))
 
   // Beli Boost Luck (75k) - stok +1 charge, belum aktif
   await runShopUser(buyCmd, ['luck'])
   assert.equal(econDb.get('628555333').luck_charges, 1)
-  assert.ok(!econDb.get('628555333').luck_active, 'Luck belum aktif setelah beli')
+  assert.ok(!(econDb.get('628555333').luck_active_uses > 0), 'Luck belum aktif setelah beli')
 
   // Coinflip tanpa aktivasi -> boost tidak berlaku
   await runCoinflip(
@@ -2478,7 +2490,7 @@ try {
 
   // Aktifkan Boost Luck lewat !use luck
   await econHandler(econSock, { type: 'notify', messages: [makeMsg(u4, '!use luck')] })
-  assert.ok(econDb.get('628555333').luck_active, '!use luck harus set luck_active = true')
+  assert.equal(econDb.get('628555333').luck_active_uses, 8, '!use luck menambah 8x main')
   assert.equal(econDb.get('628555333').luck_charges, 0, 'Stok berkurang 1 saat !use')
   assert.ok(econMsgs.at(-1).text.includes('BOOST LUCK AKTIF'))
 
@@ -2499,8 +2511,8 @@ try {
     { side: 'head', betToken: '10k' },
     { flip: (choice, boosted) => (boosted ? choice : 'tail') },
   )
-  assert.ok(!econDb.get('628555333').luck_active, 'luck_active harus false setelah dipakai')
-  assert.ok(econMsgs.at(-1).text.includes('Boost Luck +5% aktif'))
+  assert.equal(econDb.get('628555333').luck_active_uses, 7, 'jatah berkurang 1 per cf')
+  assert.ok(econMsgs.at(-1).text.includes('Boost Luck +4.6% aktif'))
 
   // Beli Joran Tier 1 (50k) -> mancing -> cooldown 3 menit -> upgrade Tier 3 (650k)
   await runShopUser(buyCmd, ['joran1'])
@@ -2522,7 +2534,7 @@ try {
   const balBeforeFish3 = econDb.get('628555333').balance
   await runShopUser(fishCmd, [])
   const fish3Gain = econDb.get('628555333').balance - balBeforeFish3
-  assert.ok(fish3Gain >= 30_000 && fish3Gain <= 140_000, 'Hasil mancing Tier 3 harus 30rb-140rb')
+  assert.ok(fish3Gain >= 30_000 && fish3Gain <= 90_000, 'Hasil mancing Tier 3 harus 30rb-90rb')
   assert.ok(econMsgs.at(-1).text.includes('Joran Sultan'))
   assert.ok(rollFishForTier(2).price >= 12_000 && rollFishForTier(2).price <= 55_000)
 
@@ -2532,8 +2544,8 @@ try {
   assert.ok(selfProf.includes('PROFIL PEMAIN'))
   assert.ok(selfProf.includes('Joran Sultan (Tier 3)'))
   assert.ok(selfProf.includes('Boost Pinjaman : *1x*'))
-  assert.ok(selfProf.includes('Boost Luck (!cf): *14x*'))
-  assert.ok(selfProf.includes(formatRupiah(375_000)))
+  assert.ok(selfProf.includes('Boost Luck (!cf): *0x* (aktif 7x main)'))
+  assert.ok(selfProf.includes(formatRupiah(472_500)))
 
   await econHandler(econSock, {
     type: 'notify',
@@ -2595,9 +2607,9 @@ try {
   assert.equal(econDb.get('628555555').balance, 120_000)
   assert.equal(econDb.get('628555555').bank_balance, 80_000)
 
-  // Beli Gembok (40k) -> digagalkan gembok (gembok pecah, pelaku didenda 15k)
+  // Beli Gembok (55k) -> digagalkan gembok (gembok pecah, pelaku didenda 15k)
   await econHandler(econSock, { type: 'notify', messages: [makeMsg(victimJid, '!buy gembok')] })
-  assert.equal(econDb.get('628555555').balance, 80_000)
+  assert.equal(econDb.get('628555555').balance, 65_000)
   assert.equal(econDb.get('628555555').padlocks, 1)
 
   const robCtx = {
@@ -2617,12 +2629,12 @@ try {
   await runRob(robCtx, victimJid, { success: true, stealPct: 25, nowMs: simNowMs })
   assert.ok(econMsgs.at(-1).text.includes('baru saja beraksi'))
 
-  // Setelah 10 menit -> rob berhasil (25% dari 80k tunai = 20k; bank 80k tetap aman!)
+  // Setelah 10 menit -> rob berhasil (25% dari 65k tunai = 16.250; bank 80k tetap aman!)
   simNowMs += 600_000
   await runRob(robCtx, victimJid, { success: true, stealPct: 25, nowMs: simNowMs })
-  assert.ok(econMsgs.at(-1).text.includes('ROB BERHASIL') && econMsgs.at(-1).text.includes('Rp20.000'))
-  assert.equal(econDb.get('628555444').balance, 105_000)
-  assert.equal(econDb.get('628555555').balance, 60_000)
+  assert.ok(econMsgs.at(-1).text.includes('ROB BERHASIL') && econMsgs.at(-1).text.includes('Rp16.250'))
+  assert.equal(econDb.get('628555444').balance, 101_250)
+  assert.equal(econDb.get('628555555').balance, 48_750)
   assert.equal(econDb.get('628555555').bank_balance, 80_000)
 
   // Target cooldown 30 menit menolak perampok lain setelah korban baru dirampok
@@ -2637,8 +2649,8 @@ try {
   simNowMs += 1_800_000
   await runRob(robCtx, victimJid, { success: false, nowMs: simNowMs })
   assert.ok(econMsgs.at(-1).text.includes('TERTANGKAP POLISI'))
-  assert.equal(econDb.get('628555444').balance, 84_000)
-  assert.equal(econDb.get('628555555').balance, 81_000)
+  assert.equal(econDb.get('628555444').balance, 81_000)
+  assert.equal(econDb.get('628555555').balance, 69_000)
 
   // Bunga bank +1.5% per jam (compounded)
   const saverJid = '628555666@s.whatsapp.net'

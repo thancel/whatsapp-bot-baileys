@@ -16,7 +16,7 @@ export default {
   name: 'work',
   aliases: ['kerja'],
   category: 'Economy',
-  description: 'Kerja untuk dapat saldo Rupiah (cooldown 5 menit)',
+  description: 'Kerja untuk dapat saldo Rupiah (cooldown 10 menit)',
   cooldown: 3,
   async run(ctx) {
     let res
@@ -44,7 +44,7 @@ export default {
         `🛠️ Tugas  : Jadi ${job}`,
         `➕ Upah   : *+${formatRupiah(res.amount)}*`,
         `💵 Saldo  : *${formatRupiah(res.balance)}*`,
-        `⏳ Cooldown: 5 menit`,
+        `⏳ Cooldown: 10 menit`,
       ].join('\n'),
     )
   },

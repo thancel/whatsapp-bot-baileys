@@ -28,7 +28,7 @@ export default {
           '🏦 *STATUS PINJAMAN*',
           '',
           `💵 Saldo       : *${formatRupiah(st.balance)}*`,
-          `📈 Limit Max   : *${formatRupiah(st.loanLimit)}*${st.loanBoost > 0 ? ` (📦 Stok Boost: ${st.loanBoost}x${st.loanBoostActive ? ' • ⚡ *AKTIF*' : ` → ketik *${ctx.prefix}use boost_loan*`})` : ''}`,
+          `📈 Limit Max   : *${formatRupiah(st.loanLimit)}*${st.loanBoost > 0 ? ` (📦 Stok Boost: ${st.loanBoost}x${st.loanBoostActive ? ' • ⚡ *AKTIF*' : ` → ketik *${ctx.prefix}use loan*`})` : ''}`,
         ]
 
         if (st.loanPrincipal > 0) {
@@ -163,7 +163,7 @@ export default {
           '🏦 *PINJAMAN CAIR!*',
           '',
           `➕ Diterima     : *+${formatRupiah(res.amount)}*`,
-          ...(res.boostUsed ? [`⚡ Boost +50%   : Terpakai (sisa ${res.loanBoost}x)`] : []),
+          ...(res.boostUsed ? [`⚡ Boost +89%   : Terpakai (sisa ${res.loanBoost}x)`] : []),
           `💵 Saldo        : *${formatRupiah(res.balance)}*`,
           `⏳ Jatuh Tempo  : *${formatWibTime(res.loanDueAt)}* (maks 24 jam)`,
           '⚠️ Bunga telat  : 5% per hari',

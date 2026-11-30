@@ -27,7 +27,7 @@ const GENRE_LIST = [
   'Dementia', 'Josei', 'Seinen', 'Shounen', 'Shoujo',
 ]
 
-activeSessions = new Map()
+const activeSessions = new Map()
 
 const normalize = (s) =>
   String(s || '')
@@ -41,11 +41,12 @@ const normalize = (s) =>
 export function buildMangaCharacterEntry(raw) {
   const fullName = String(raw?.name?.full || '').trim()
   const alts = (raw?.name?.alternative || []).map((a) => String(a || '').trim()).filter(Boolean)
-  const media = raw?.media?.nodes?.[0]?.title
+  const mediaNode = raw?.media?.nodes?.[0]
+  const media = mediaNode?.title
   const mangaTitle = String(media?.romaji || media?.english || 'Manga').trim()
   const imageUrl = raw?.image?.large || ''
-  const genres = (media?.genres || []).slice(0, 3).join(', ')
-  const year = media?.seasonYear || null
+  const genres = (mediaNode?.genres || []).slice(0, 3).join(', ')
+  const year = mediaNode?.seasonYear || null
 
   const answers = new Set()
   for (const name of [fullName, ...alts]) {
@@ -84,7 +85,7 @@ function formatHint(item, roundNumber) {
 }
 
 async function fetchAniListPage(query, pickField, mapper) {
-  const page = Math.floor(Math.random * MAX_PAGES) + 1
+  const page = Math.floor(Math.random() * MAX_PAGES) + 1
   const res = await fetch(ANILIST_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -98,6 +99,12 @@ async function fetchAniListPage(query, pickField, mapper) {
     .filter((item) => item.fullName && item.imageUrl && item.answers.length)
   if (!items.length) throw new Error('Data manga kosong')
   return items
+}
+
+async function fetchImageBuffer(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) })
+  if (!res.ok) throw new Error(`Gagal unduh gambar (${res.status})`)
+  return Buffer.from(await res.arrayBuffer())
 }
 
 const fetchMangaCharacterPage = () => fetchAniListPage(MCHAR_QUERY, 'characters', buildMangaCharacterEntry)
@@ -128,7 +135,7 @@ async function nextUnseenItem(session) {
     if (!session.queue.length) {
       const batch = await session.loadPage()
       for (let i = batch.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random * (i + 1))
+        const j = Math.floor(Math.random() * (i + 1))
         ;[batch[i], batch[j]] = [batch[j], batch[i]]
       }
       session.queue.push(...batch)

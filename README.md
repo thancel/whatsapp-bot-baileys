@@ -1,6 +1,6 @@
 # Bot WhatsApp (Baileys + Node.js)
 
-Bot WhatsApp multifungsi berbasis [Baileys](https://github.com/WhiskeySockets/Baileys) dengan sistem plugin otomatis di `src/commands`, dukungan **QR / Pairing Code**, **Media & Downloader**, **Minigame berhadiah Rupiah**, serta sistem **Ekonomi, Bank (+1.5%/jam), Toko, Pinjaman, dan Rob** terintegrasi **Supabase**.
+Bot WhatsApp multifungsi berbasis [Baileys](https://github.com/WhiskeySockets/Baileys) dengan sistem plugin otomatis di `src/commands`, dukungan **QR / Pairing Code**, **Media & Downloader**, **Minigame berhadiah Rupiah**, serta sistem **Ekonomi, Bank (+0.4%/jam), Toko, Pinjaman, dan Rob** terintegrasi **Supabase**.
 
 > ⚠️ Baileys adalah library tidak resmi (bukan WhatsApp Business API). Gunakan **nomor cadangan**, bukan nomor utama. Risiko banned sepenuhnya tanggung jawab pengguna.
 
@@ -13,7 +13,7 @@ Bot WhatsApp multifungsi berbasis [Baileys](https://github.com/WhiskeySockets/Ba
 - **Media & Utilitas** — stiker gambar/video (`!sticker`, `!brat`), ekstrak gambar/MP3 (`!toimg`, `!tomp3`), kompresi media (`!compress`), downloader sosmed (`!download`), musik MP3 320 kbps (`!music`), QR code, terjemahan, cuaca, dan TTS.
 - **Grup & Moderasi** — `!tagall`, `!hidetag`, `!kick`, `!promote`, `!demote`, `!groupinfo` dengan cek permission owner/admin/bot-admin.
 - **Minigame & Papan Skor** — `!trivia`, `!tebakbendera`, `!anime`, `!math`, dan `!blackjack`. Setiap **1 poin** minigame otomatis memberi hadiah **Rp1.000** ke saldo.
-- **Ekonomi & Bank (Supabase)** — `!daily`, `!work`, `!fish` (joran Tier 1–3), `!coinflip`, `!slot`, `!dice`, `!bank` (bunga **+1.5%/jam** & aman dari `!rob`), `!loan`, `!shop`/`!buy` (termasuk **Gembok Keamanan**), `!transfer`, `!rob`, `!profile`, dan `!leaderboard`.
+- **Ekonomi & Bank (Supabase)** — `!daily`, `!work`, `!fish` (joran Tier 1–3), `!coinflip`, `!slot`, `!dice`, `!bank` (bunga **+0.4%/jam** & aman dari `!rob`), `!loan`, `!shop`/`!buy` (termasuk **Gembok Keamanan**), `!transfer`, `!rob`, `!profile`, dan `!leaderboard`.
 
 ---
 
@@ -63,7 +63,7 @@ cp .env.example .env
 Jika memakai fitur Ekonomi & Leaderboard:
 
 1. Buka **SQL Editor** di dashboard Supabase.
-2. Jalankan seluruh isi file `supabase/schema.sql` (membuat tabel `leaderboard` dan `economy` beserta fungsi RPC atomik untuk daily, work, fish, bank + bunga 1.5%/jam, loan, shop, transfer, dan rob).
+2. Jalankan seluruh isi file `supabase/schema.sql` (membuat tabel `leaderboard` dan `economy` beserta fungsi RPC atomik untuk daily, work, fish, bank + bunga 0.4%/jam, loan, shop, transfer, dan rob).
 3. Isi `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` di `.env`.
 
 ---
@@ -147,6 +147,7 @@ node test/handler.test.js
 | `!trivia` | `!tr`, `!kuis`, `!quiz` | Kuis trivia berkelanjutan (`+Rp1.000/poin`) |
 | `!tebakbendera` | `!bendera`, `!flag` | Tebak bendera negara ID/EN (`+Rp1.000/poin`) |
 | `!anime` | `!tebakanime`, `!chara` | Tebak karakter atau judul anime (`+Rp1.000/poin`) |
+| `!manga` | `!tebkomanga`, `!mangakarakter` | Tebak karakter manga (`+Rp1.000/poin`) |
 | `!math` | `!mtk`, `!hitung`, `!mathblitz` | Adu cepat hitung (`mudah`/`sedang`/`sulit`, `1–3 poin` × Rp1.000) |
 | `!blackjack` | `!bj` | Main Blackjack 21 (gratis `+Rp1.000` atau taruhan `!bj 10k`) |
 | `!coinflip` | `!cf` | Taruhan lempar koin `head`/`tail` (`!cf 10k head`) |
@@ -160,17 +161,20 @@ node test/handler.test.js
 |---|---|---|
 | `!balance` | `!bal`, `!cash` | Cek saldo tunai, bank, hutang, dan item |
 | `!profile` | `!profil`, `!me`, `!stat`, `!stats` | Profil lengkap saldo, bank, inventaris, pinjaman & skor |
-| `!daily` | `!claim` | Klaim harian Rp50rb–Rp100rb (reset jam 12:00 WIB) |
-| `!work` | `!kerja` | Kerja berhadiah Rupiah (cooldown 5 menit) |
+| `!daily` | `!claim` | Klaim harian Rp50rb–Rp100rb + bonus streak hingga +100% (reset jam 12:00 WIB) |
+| `!work` | `!kerja` | Kerja berhadiah Rupiah (cooldown 10 menit) |
 | `!fish` | `!mancing`, `!fishing`, `!pancing` | Mancing ikan sesuai tier joran (cooldown 3 menit) |
-| `!bank` | `!brankas`, `!tabungan` | Cek brankas bank (**+1.5%/jam** & aman dari `!rob`) |
+| `!bank` | `!brankas`, `!tabungan` | Cek brankas bank (**+0.4%/jam** & aman dari `!rob`) |
 | `!deposit` | `!depo`, `!setor`, `!simpan` | Setor saldo tunai ke bank (`!depo 50k` / `!depo all`) |
 | `!withdraw` | `!wd`, `!tarik` | Tarik saldo dari bank ke tunai (`!wd 50k` / `!wd all`) |
 | `!transfer` | `!tf`, `!pay`, `!kirim` | Transfer saldo ke user lain (`!tf @user 10k`) |
 | `!loan` | `!pinjam`, `!hutang`, `!utang` | Pinjam & bayar hutang (limit awal Rp250rb, bunga telat 5%/hari) |
-| `!shop` | `!toko`, `!store` | Lihat daftar item toko (Boost Pinjaman, Boost Luck, Joran 1–3, Gembok) |
+| `!shop` | `!toko`, `!store` | Lihat daftar item *TOKO ELIT* (Boost Pinjaman, Boost Luck, Payout Boost, Joran 1–3, Gembok) |
 | `!buy` | `!beli` | Beli item di toko (`!buy gembok`, `!buy joran1`) |
+| `!use` | `!pakai`, `!aktifkan` | Aktifkan item dari inventaris (`!use luck`, `!use loan`) |
+| `!inventory` | `!inv`, `!tas` | Lihat isi tas / inventaris item & status boost |
 | `!rob` | `!malak`, `!rampok`, `!curi` | Rampok saldo tunai user lain (`!rob @user`, bisa digagalkan Gembok) |
+| `!quest` | `!misi` | Misi harian (kerja 1x, mancing 2x, menang 3x game) → hadiah Rp75.000, klaim `!quest claim` |
 
 ---
 

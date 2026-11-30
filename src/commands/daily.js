@@ -28,16 +28,19 @@ export default {
     const waitText = formatDuration(Math.max(1000, nextResetMs - Date.now()))
 
     if (!res?.claimed) {
+      const streakLine = res?.streak > 0 ? `\n🔥 Streak: *${res.streak} hari*` : ''
       return ctx.reply(
-        `⏳ Daily hari ini sudah diklaim!\nReset jam *12:00 WIB* (*${waitText}* lagi).\n💵 Saldo: *${formatRupiah(res?.balance)}*`,
+        `⏳ Daily hari ini sudah diklaim!\nReset jam *12:00 WIB* (*${waitText}* lagi).${streakLine}\n💵 Saldo: *${formatRupiah(res?.balance)}*`,
       )
     }
 
+    const bonusNote = res?.streak_bonus > 0 ? ` (+${formatRupiah(res.streak_bonus)} bonus streak)` : ''
     await ctx.reply(
       [
         '🎁 *DAILY BERHASIL DIKLAIM!*',
         '',
-        `➕ Dapat  : *+${formatRupiah(res.amount ?? reward)}*`,
+        `➕ Dapat  : *+${formatRupiah(res.amount ?? reward)}*${bonusNote}`,
+        `🔥 Streak : *${res.streak ?? 1} hari*`,
         `💵 Saldo  : *${formatRupiah(res.balance)}*`,
         `🕛 Reset  : 12:00 WIB (${waitText} lagi)`,
       ].join('\n'),

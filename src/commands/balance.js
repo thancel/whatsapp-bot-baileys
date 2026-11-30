@@ -31,7 +31,8 @@ export default {
       data.rodTier > 0 ? `🎣 Joran  : *Tier ${data.rodTier}*` : '',
       data.padlocks > 0 ? `🔒 Gembok : *${data.padlocks}x*` : '',
       data.loanBoost > 0 ? `⚡ Boost Pinjaman : *${data.loanBoost}x*` : '',
-      data.luckCharges > 0 ? `🍀 Boost Luck : *${data.luckCharges}x*` : '',
+      data.luckCharges > 0 ? `🍀 Boost Luck : *${data.luckCharges}x*${data.luckActiveUses > 0 ? ` (aktif ${data.luckActiveUses}x main)` : ''}` : '',
+      data.payoutBoost > 0 ? `💸 Payout Boost : *${data.payoutBoost}x*${data.payoutBoostUses > 0 ? ` (aktif ${data.payoutBoostUses}x klaim)` : ''}` : '',
     ].filter(Boolean)
 
     const lines = [
